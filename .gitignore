@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+dist/
+.output/
+.wxt/
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+
+# secrets
+.env*
+!.env.example
+
+# tools
+.vercel/
+supabase/.temp/
+supabase/.branches/
+eval/.cache/
+web-ext.config.ts
+
+# logs, editors, OS
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
