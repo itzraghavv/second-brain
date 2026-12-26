@@ -218,10 +218,16 @@ async function loadResults(
     // Deleted a moment ago.
     if (!item) return [];
     const { keywordRank, vectorRank, score, rerankScore } = chunk;
+    const moment =
+      item.source === "youtube"
+        ? (momentSchema.safeParse(chunk.metadata).data?.t_start ?? null)
+        : null;
     return [
       {
         ...toResultItem(item),
-        openUrl: momentUrl(item, chunk.metadata) ?? item.url,
+        openUrl:
+          item.url && moment ? videoMomentUrl(item.url, moment) : item.url,
+        moment,
         passage: findPassage(query, chunk.text),
         matchedBy: [
           ...(keywordRank === null ? [] : (["keyword"] as const)),
@@ -262,6 +268,7 @@ async function findByUrl(
   return (data ?? []).map((item) => ({
     ...toResultItem(item),
     openUrl: item.url,
+    moment: null,
     passage: null,
     matchedBy: ["url"],
     debug: null,
@@ -287,13 +294,9 @@ function toResultItem(
 
 const momentSchema = z.object({ t_start: z.number().positive() });
 
-/** For a video, the address of the moment that a chunk is about. */
-function momentUrl(
-  { source, url }: { source: string; url: string | null },
-  metadata: unknown,
-): string | null {
-  const moment = momentSchema.safeParse(metadata).data;
+/** The address of a moment in a YouTube video. */
+export function videoMomentUrl(url: string, seconds: number): string {
   // The canonical form is the only one where a start time always works.
-  const video = source === "youtube" && url ? canonicalizeUrl(url) : null;
-  return moment && video ? `${video}&t=${moment.t_start}s` : null;
+  const video = canonicalizeUrl(url);
+  return video ? `${video}&t=${Math.floor(seconds)}s` : url;
 }

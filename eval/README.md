@@ -42,7 +42,8 @@ Until this is done, the app uses `hybrid`, which nobody has compared with the ot
    are the same 50 queries, so ignore small differences. Then run `pnpm eval` again.
 4. Set `DEFAULT_PRESET` in the same file.
 5. Write which one and why in `results.md`, under "What the app uses".
-6. If it re-ranks, set `RERANK_API_KEY` wherever the app runs.
+6. If it re-ranks, set `RERANK_API_KEY` wherever the app runs. The ⌘K palette
+   searches at every pause in the typing, and each of those searches is then a paid call.
 
 ## What is committed
 

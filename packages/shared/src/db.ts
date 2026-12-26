@@ -2,7 +2,7 @@ import type { Database as Generated } from "./db.types";
 
 type Override<T, U> = Omit<T, keyof U> & U;
 type Functions = Generated["public"]["Functions"];
-type Row<Name extends "hybrid_search" | "related_items"> =
+type Row<Name extends "hybrid_search" | "open_item" | "related_items"> =
   Functions[Name]["Returns"][number];
 
 /**
@@ -33,6 +33,10 @@ export type Database = Override<
                   vec_distance: number | null;
                 }
               >[];
+            };
+            open_item: {
+              Args: Functions["open_item"]["Args"];
+              Returns: Override<Row<"open_item">, { url: string | null }>[];
             };
             related_items: {
               Args: Functions["related_items"]["Args"];

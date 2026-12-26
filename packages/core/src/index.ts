@@ -26,7 +26,12 @@ export {
 } from "./metrics";
 export { createOpenAIEmbedder } from "./openai-embedder";
 export { type Reranker, RerankError } from "./reranker";
-export { search, type SearchDeps, type SearchOutput } from "./search";
+export {
+  search,
+  type SearchDeps,
+  type SearchOutput,
+  videoMomentUrl,
+} from "./search";
 export {
   DEFAULT_PRESET,
   PRESETS,
