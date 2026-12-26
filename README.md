@@ -3,8 +3,8 @@
 Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
-links and notes, save pages from the Chrome extension, import your bookmarks, and see them
-processed for search. Search is not built yet.
+links and notes, save pages from the Chrome extension, import your bookmarks, see them
+processed for search, and see which saves are related. Search is not built yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the

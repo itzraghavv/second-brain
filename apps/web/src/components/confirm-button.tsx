@@ -10,6 +10,7 @@ export function ConfirmButton({
   pendingLabel,
   name,
   action,
+  leaveTo,
 }: {
   /** What it does, such as "Delete". */
   label: string;
@@ -17,6 +18,8 @@ export function ConfirmButton({
   /** What it does it to, for screen readers. */
   name: string;
   action: () => Promise<void>;
+  /** The page to go to afterwards, if this one is about what was removed. */
+  leaveTo?: "/";
 }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
@@ -35,6 +38,7 @@ export function ConfirmButton({
           return;
         }
       }
+      if (leaveTo) router.replace(leaveTo);
       router.refresh();
     });
   }

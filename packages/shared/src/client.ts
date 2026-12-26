@@ -6,6 +6,7 @@ import {
   itemDetailSchema,
   itemPageSchema,
   itemSchema,
+  relatedItemsSchema,
   saveItemResultSchema,
   tokenListSchema,
   type CreatedToken,
@@ -17,6 +18,7 @@ import {
   type ItemDetail,
   type ItemPage,
   type ListItemsInput,
+  type RelatedItems,
   type SaveItemInput,
   type SaveItemResult,
   type TokenList,
@@ -72,6 +74,11 @@ export class ApiClient {
 
   getItem(id: string): Promise<ItemDetail> {
     return this.#send("GET", itemPath(id), itemDetailSchema);
+  }
+
+  /** The closest other saves. Empty until the save has been processed. */
+  getRelatedItems(id: string): Promise<RelatedItems> {
+    return this.#send("GET", `${itemPath(id)}/related`, relatedItemsSchema);
   }
 
   updateItem(id: string, changes: UpdateItemInput): Promise<Item> {

@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 9, background worker
+**Last updated:** PR 16, related saves
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                                                                                                   |
-| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, and the background worker. |
-| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut. Imports Chrome's bookmarks from its options page.                                         |
-| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                 |
-| `packages/core`   | Started | The URL canonicalizer, the chunker and the OpenAI embedding adapter.                                                                                                                                                |
-| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                       |
-| `eval`            | Empty   | Package only.                                                                                                                                                                                                       |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                   |
+| Part              | State   | What is there now                                                                                                                                                                                                                                           |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, and a page per save with its related saves. |
+| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                           |
+| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                         |
+| `packages/core`   | Started | The URL canonicalizer, the chunker and the OpenAI embedding adapter.                                                                                                                                                                                        |
+| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                               |
+| `eval`            | Empty   | Package only.                                                                                                                                                                                                                                               |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                           |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -326,6 +326,44 @@ flowchart TD
   something is due and the vault holds `worker_url` and `worker_secret` (README, "Worker").
 - **Access:** the route needs `WORKER_SECRET` in the `x-worker-secret` header, or answers 401.
 
+## Related saves (built)
+
+After a save, the popup shows up to 3 earlier saves about the same thing. The save's own page,
+`/items/[id]`, shows up to 5. "Details" in the list opens that page.
+
+```mermaid
+sequenceDiagram
+  participant P as Popup
+  participant A as API
+  participant W as Worker
+  P->>A: Save (through the background script)
+  A->>W: Process this one now
+  loop Every second, for up to a minute
+    P->>A: GET /api/items/[id]
+  end
+  W-->>A: ready
+  P->>A: GET /api/items/[id]/related
+  A-->>P: The closest saves
+```
+
+| Route                     | Method | Does                                       | Takes a token |
+| ------------------------- | ------ | ------------------------------------------ | ------------- |
+| `/api/items/[id]/related` | GET    | Up to 5 saves, closest first. Can be empty | Yes           |
+
+- **Closeness** is the cosine similarity of the two saves' embeddings, each the average of its
+  chunks. It costs no extra call to OpenAI.
+- **The floor:** saves below 0.35 are left out, so an unusual save shows none instead of bad
+  ones. `MIN_SIMILARITY` in `src/server/items.ts` is a starting value that has not been tuned on
+  real saves. It depends on the embedding model.
+- **Whose saves:** `related_items` goes by the owner of the save it is given, so the route first
+  checks that the save belongs to the caller.
+- **Index:** the filter on the user runs after the index scan, so `related_items` keeps scanning
+  until it has enough rows (`hnsw.iterative_scan`). Without that, other users' closer saves
+  could leave it with none. `create or replace` drops this setting, so set it again there.
+- **While waiting:** the popup asks the API itself; closing it only stops the asking. A 404
+  means the save was merged into an earlier one of the same page. `lib/related.ts` decides
+  when to stop.
+
 ## Chunking and embedding (built)
 
 Both live in `packages/core`. The worker calls them in this order:
@@ -422,5 +460,5 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 13  | Search page, ⌘K palette, filters, debug panel             | Planned   |
 | 14  | Eval metrics, labeling tools, 50 queries                  | Planned   |
 | 15  | Re-ranking, MMR, production preset                        | Planned   |
-| 16  | Related saves                                             | Planned   |
+| 16  | Related saves                                             | In review |
 | 17  | Production deploy, README, demo video                     | Planned   |

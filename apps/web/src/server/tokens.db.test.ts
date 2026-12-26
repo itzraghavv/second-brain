@@ -17,6 +17,7 @@ import {
   type TestUser,
 } from "../../../../supabase/tests/helpers";
 import * as importRoute from "@/app/api/imports/bookmarks/route";
+import * as relatedRoute from "@/app/api/items/[id]/related/route";
 import * as retryRoute from "@/app/api/items/[id]/retry/route";
 import * as itemRoute from "@/app/api/items/[id]/route";
 import * as itemsRoute from "@/app/api/items/route";
@@ -196,6 +197,16 @@ describe("A's token and B's data", () => {
       context(itemB),
     );
     expect(other.status).toBe(404);
+  });
+
+  it("can't see what is related to B's save", async () => {
+    const related = (id: string) =>
+      relatedRoute.GET(
+        request("GET", `/api/items/${id}/related`, tokenA),
+        context(id),
+      );
+    expect((await related(itemA)).status).toBe(200);
+    expect((await related(itemB)).status).toBe(404);
   });
 
   it("saving a page that B also saved leaves B's save alone", async () => {
