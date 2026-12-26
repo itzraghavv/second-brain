@@ -1,0 +1,6 @@
+pnpm-lock.yaml
+.next
+.output
+.wxt
+supabase/config.jsonc
+apps/web/AGENTS.md
