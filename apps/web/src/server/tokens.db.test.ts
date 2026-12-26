@@ -34,7 +34,8 @@ let itemA: string;
 let itemB: string;
 
 beforeAll(async () => {
-  [a, b] = await Promise.all([createTestUser(), createTestUser()]);
+  a = await createTestUser();
+  b = await createTestUser();
   tokenA = (await createToken(a)).token;
   [itemA, itemB] = await Promise.all([saveAs(a), saveAs(b)]);
 });
