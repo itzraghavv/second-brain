@@ -9,37 +9,31 @@ const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 
-const ACCEPT = {
-  page: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
-  json: "application/json",
-};
-
-const KINDS: Record<Wanted, Record<string, FetchedPage["kind"]>> = {
-  page: {
-    "text/html": "html",
-    "application/xhtml+xml": "html",
-    "text/plain": "text",
-    "text/markdown": "text",
-  },
-  json: { "application/json": "json" },
-};
-
 const HEADERS = {
   "user-agent": "Mozilla/5.0 (compatible; SecondBrain/2.0)",
+  accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
   "accept-language": "en,*;q=0.5",
 };
 
 export interface FetchedPage {
   /** Where the redirects ended. */
   url: string;
+  /** "json" only for a data request. */
   kind: "html" | "text" | "json";
   body: string;
 }
 
-/** What the caller can read: a page for people, or an API's answer. */
-export type Wanted = "page" | "json";
+/** Asks for JSON instead of a page. */
+export interface DataRequest {
+  /** Sent as JSON in a POST. Without it, the request is a GET. */
+  post?: unknown;
+  userAgent?: string;
+}
 
-export type FetchPage = (url: string, wanted?: Wanted) => Promise<FetchedPage>;
+export type FetchPage = (
+  url: string,
+  data?: DataRequest,
+) => Promise<FetchedPage>;
 
 class BlockedAddressError extends Error {}
 
@@ -70,27 +64,31 @@ export function createPageFetcher({
 
   async function send(
     url: URL,
-    wanted: Wanted,
     signal: AbortSignal,
+    data?: DataRequest,
   ): Promise<Response> {
     // An address written as numbers is never looked up.
     const host = url.hostname.replace(/^\[|\]$/g, "");
     if (isIP(host) && !isAllowed(host)) throw new BlockedAddressError();
     return fetch(url, {
       dispatcher: agent,
-      headers: { ...HEADERS, accept: ACCEPT[wanted] },
+      headers: data ? dataHeaders(data) : HEADERS,
       redirect: "manual",
       signal,
+      ...(data?.post !== undefined && {
+        method: "POST",
+        body: JSON.stringify(data.post),
+      }),
     });
   }
 
-  return async function fetchPage(address, wanted = "page") {
+  return async function fetchPage(address, data) {
     const signal = AbortSignal.timeout(timeoutMs);
     let url = parseWebUrl(address);
     try {
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         if (!url) throw new PermanentError("That isn't a web address.");
-        const response = await send(url, wanted, signal);
+        const response = await send(url, signal, data);
 
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location) {
@@ -104,7 +102,7 @@ export function createPageFetcher({
           await response.body?.cancel();
           throw statusError(response);
         }
-        return { url: url.href, ...(await readBody(response, wanted)) };
+        return { url: url.href, ...(await readBody(response, data)) };
       }
     } catch (error) {
       throw toKnownError(error);
@@ -113,18 +111,30 @@ export function createPageFetcher({
   };
 }
 
+function dataHeaders({ post, userAgent }: DataRequest) {
+  return {
+    ...HEADERS,
+    accept: "application/json",
+    ...(userAgent && { "user-agent": userAgent }),
+    ...(post !== undefined && { "content-type": "application/json" }),
+  };
+}
+
 async function readBody(
   response: Response,
-  wanted: Wanted,
+  data?: DataRequest,
 ): Promise<Pick<FetchedPage, "kind" | "body">> {
   const contentType = response.headers.get("content-type") ?? "text/html";
   const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  const kind = KINDS[wanted][type];
+  const kind = ["text/html", "application/xhtml+xml"].includes(type)
+    ? "html"
+    : ["text/plain", "text/markdown"].includes(type)
+      ? "text"
+      : data && type === "application/json"
+        ? "json"
+        : undefined;
   if (!kind) {
     await response.body?.cancel();
-    if (wanted === "json") {
-      throw new TemporaryError("The site gave an answer we can't read.");
-    }
     throw new PermanentError(
       `Only web pages can be read so far, and this is ${type || "something else"}.`,
     );

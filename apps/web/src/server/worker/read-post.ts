@@ -21,7 +21,7 @@ export async function readPost(
   fetchPage: FetchPage,
 ): Promise<PageContent> {
   const query = new URLSearchParams({ url, omit_script: "true", dnt: "true" });
-  const { body } = await fetchPage(`${EMBED_API}?${query}`, "json");
+  const { body } = await fetchPage(`${EMBED_API}?${query}`, {});
   const embed = parseEmbed(body);
 
   const handle = /\/(\w{1,15})\/?$/.exec(embed.author_url ?? "")?.[1];

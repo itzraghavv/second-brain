@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PermanentError, TemporaryError } from "./errors";
-import { createPageFetcher, decode } from "./fetch-page";
+import { createPageFetcher, type DataRequest, decode } from "./fetch-page";
 
 const routes: Record<string, RequestListener> = {
   "/page": (_, response) => {
@@ -13,10 +13,6 @@ const routes: Record<string, RequestListener> = {
   "/text": (_, response) => {
     response.setHeader("content-type", "text/plain");
     response.end("plain");
-  },
-  "/json": (_, response) => {
-    response.setHeader("content-type", "application/json; charset=utf-8");
-    response.end("{}");
   },
   "/moved": (_, response) => {
     response.writeHead(301, { location: "/page" }).end();
@@ -29,6 +25,19 @@ const routes: Record<string, RequestListener> = {
   },
   "/to-file": (_, response) => {
     response.writeHead(302, { location: "file:///etc/passwd" }).end();
+  },
+  "/data": async (request, response) => {
+    let body = "";
+    for await (const part of request) body += part;
+    response.setHeader("content-type", "application/json; charset=UTF-8");
+    response.end(
+      JSON.stringify([
+        request.method,
+        request.headers["user-agent"],
+        request.headers["content-type"],
+        body,
+      ]),
+    );
   },
   "/pdf": (_, response) => {
     response.setHeader("content-type", "application/pdf");
@@ -86,14 +95,23 @@ describe("fetching a page", () => {
     expect(await fetchLocal(`${base}/text`)).toMatchObject({ kind: "text" });
   });
 
-  it("returns JSON only to a caller that asked for it", async () => {
-    expect(await fetchLocal(`${base}/json`, "json")).toMatchObject({
-      kind: "json",
-      body: "{}",
-    });
-    await expect(fetchLocal(`${base}/json`)).rejects.toThrow(PermanentError);
-    await expect(fetchLocal(`${base}/page`, "json")).rejects.toThrow(
-      TemporaryError,
+  it("returns data only if asked for it", async () => {
+    const ask = async (data: DataRequest) =>
+      JSON.parse((await fetchLocal(`${base}/data`, data)).body);
+    expect(await ask({ post: { a: 1 }, userAgent: "app" })).toEqual([
+      "POST",
+      "app",
+      "application/json",
+      '{"a":1}',
+    ]);
+    expect(await ask({})).toEqual([
+      "GET",
+      expect.stringContaining("SecondBrain"),
+      null,
+      "",
+    ]);
+    await expect(fetchLocal(`${base}/data`)).rejects.toThrow(
+      "application/json",
     );
   });
 

@@ -28,8 +28,8 @@ describe("readPost", () => {
       author: "Ada Lovelace (@ada)",
       text: "Use a pool & relax\n\nTry @pgbouncer",
     });
-    const [address, wanted] = fetchPage.mock.calls[0] ?? [];
-    expect(wanted).toBe("json");
+    const [address, data] = fetchPage.mock.calls[0] ?? [];
+    expect(data).toEqual({});
     expect(new URL(address ?? "").searchParams.get("url")).toBe(
       "https://x.com/ada/status/123",
     );

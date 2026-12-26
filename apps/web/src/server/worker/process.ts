@@ -69,7 +69,7 @@ async function makeReady(
   { db, embedder, fetchPage }: WorkerDeps,
 ): Promise<"ready" | "merged" | "stale"> {
   const claim = { p_item_id: item.id, p_claim_id: item.claim_id ?? "" };
-  const { text, page, remark } = await extract(item, fetchPage);
+  const { text, transcript, page, remark } = await extract(item, fetchPage);
 
   if (page) {
     const { data, error } = await db.rpc("store_page", {
@@ -88,6 +88,7 @@ async function makeReady(
     title: item.title ?? page?.title,
     site: page?.site ?? item.site ?? (item.url && new URL(item.url).hostname),
     text,
+    transcript,
     selection: item.selection_text,
     note: item.note,
   });

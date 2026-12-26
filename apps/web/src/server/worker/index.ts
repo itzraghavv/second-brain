@@ -30,8 +30,8 @@ export async function drainQueue(
   const hosts = new HostQueue();
   const polite: WorkerDeps = {
     ...deps,
-    fetchPage: (url, wanted) =>
-      hosts.run(new URL(url).host, () => deps.fetchPage(url, wanted)),
+    fetchPage: (url, data) =>
+      hosts.run(new URL(url).host, () => deps.fetchPage(url, data)),
   };
   const deadline = Date.now() + claimForMs;
 
