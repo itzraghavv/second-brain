@@ -20,6 +20,9 @@ coverage/
 supabase/.temp/
 supabase/.branches/
 eval/.cache/
+# Holds addresses of private saves. `pnpm eval:publish` copies out what may be public.
+eval/private/
+eval/results/
 web-ext.config.ts
 
 # logs, editors, OS

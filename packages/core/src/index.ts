@@ -18,6 +18,16 @@ export {
   EmbeddingError,
   type EmbeddingErrorKind,
 } from "./embedder";
+export {
+  type Grades,
+  intraListSimilarity,
+  mean,
+  ndcgAt,
+  percentile,
+  recallAt,
+  reciprocalRankAt,
+  RELEVANT_GRADE,
+} from "./metrics";
 export { createOpenAIEmbedder } from "./openai-embedder";
 export {
   search,

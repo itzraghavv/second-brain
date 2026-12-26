@@ -140,6 +140,12 @@ exact words are found.
 Add `&debug=1` to the address of a search to see where each result ranked in the keyword and
 the vector list, and how long each stage took.
 
+## Evaluation
+
+`pnpm eval` scores keyword, vector and hybrid search on labeled queries over real saves, and
+writes [eval/results.md](eval/results.md). There are no queries yet:
+[eval/README.md](eval/README.md) says how to write and label them.
+
 ## Checks
 
 ```bash
