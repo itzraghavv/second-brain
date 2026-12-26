@@ -371,6 +371,7 @@ export type Database = {
       require_allowed_email: { Args: { event: Json }; Returns: Json };
       save_item: {
         Args: {
+          p_author?: string;
           p_canonical_url?: string;
           p_captured_text?: string;
           p_note?: string;

@@ -10,7 +10,7 @@ Every PR that changes the system updates this file.
 | Part              | State   | What is there now                                                                                                                                                                                                                                                                                                                     |
 | ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
-| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                                     |
+| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                            |
 | `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                   |
 | `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter and the search pipeline.                                                                                                                                                                                                                                             |
 | `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                         |
@@ -92,7 +92,7 @@ Everything is in `supabase/migrations`. Change it only by adding a migration.
 
 | Function                | Does                                                                                            | Who can run it          |
 | ----------------------- | ----------------------------------------------------------------------------------------------- | ----------------------- |
-| `save_item`             | Saves a page, or adds to the earlier save of the same page                                      | Signed-in users, worker |
+| `save_item`             | Saves a page or post, or adds to the earlier save of the same one                               | Signed-in users, worker |
 | `claim_items`           | Leases due items to a worker, each with a new `claim_id`. Fails those whose worker died 5 times | Worker only             |
 | `store_page`            | Keeps the text of a fetched page. Merges the item into an earlier save of the same page         | Worker only             |
 | `finish_item`           | Stores the chunks, if they changed, and marks the item ready                                    | Worker only             |
@@ -220,6 +220,8 @@ response is sent (`processSoon`).
 | Popup                  | The page, with a title, note and tags the user can set | In the popup              |
 | Right-click menu       | The page, the selected text on it, or a link           | Badge on the icon: ✓ or ✗ |
 | Shortcut (Alt+Shift+S) | The page, and any selected text                        | Badge on the icon: ✓ or ✗ |
+| "Save this post", on X | The post that was right-clicked                        | Badge on the icon: ✓ or ✗ |
+| Shortcut, on X         | The post under the cursor, or else the page            | Badge on the icon: ✓ or ✗ |
 
 ```mermaid
 sequenceDiagram
@@ -245,6 +247,34 @@ sequenceDiagram
 - **Access to pages:** only the current tab, and only when the user saves (`activeTab`).
 - **Errors:** a 401 turns the popup's form into a Reconnect button. After a silent save, ✗
   stays on the icon and its tooltip gives the reason.
+
+## Posts on X (built)
+
+```mermaid
+flowchart TD
+  user[Shortcut, menu or popup on X] --> script[x.content.ts: which post is meant?]
+  script -->|post read| full[Text, author, address, image descriptions]
+  script -->|only its address is known| link[The link]
+  full --> api[POST /api/items]
+  link --> api
+  api --> worker{Text from the browser?}
+  worker -->|yes| ready[Chunk and embed]
+  worker -->|no: degraded| embed[publish.x.com/oembed] --> ready
+```
+
+- **Which post:** a small script runs on `x.com` and `twitter.com` only, and remembers the post
+  under the cursor and the one last right-clicked. On the page of a single post, the popup and
+  "Save page" take that post, never the replies.
+- **What is read:** `lib/x-post.ts` takes the text, the author, the post's address, image
+  descriptions and a quoted post. A post has no title, so it gets the author and first words.
+- **When X changes its page:** every selector is in `lib/x-selectors.ts`, tested against a page
+  written by hand after X's markup. If a post can't be read, its link is saved, and the icon's
+  tooltip says so. If even the address is unclear, nothing is saved, rather than the wrong post.
+- **Degraded:** without text from the browser, `metadata.capture` is `degraded` (a trigger sets
+  and clears it). That is also so for saved links and imported bookmarks of posts. X's public
+  embed cuts long posts, and leaves out quoted posts and images.
+- **Getting better text:** X also cuts long posts in the timeline. Saving the post again from its
+  own page replaces the text with the longer one.
 
 ## Importing bookmarks (built)
 
@@ -293,16 +323,17 @@ flowchart TD
   chunk -->|new text| embed[Embed] --> ready
 ```
 
-| File              | Does                                                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `index.ts`        | Drains the queue, or processes one save after a response                                                                             |
-| `process.ts`      | Takes one save through all steps, and decides what an error means                                                                    |
-| `extract.ts`      | Gets the text of a save. YouTube videos go to `youtube.ts`. **X (PR 10) plugs in here**; until then posts are read like any web page |
-| `fetch-page.ts`   | Fetches a page safely. `public-address.ts` says which addresses are allowed                                                          |
-| `read-page.ts`    | Finds the article with Readability, or else takes the page's text and description                                                    |
-| `page-address.ts` | Decides the page's canonical address after redirects                                                                                 |
-| `youtube.ts`      | Gets a video's title, channel, description and transcript                                                                            |
-| `transcript.ts`   | Keeps a transcript with its times in the item's one text column                                                                      |
+| File              | Does                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| `index.ts`        | Drains the queue, or processes one save after a response                                 |
+| `process.ts`      | Takes one save through all steps, and decides what an error means                        |
+| `extract.ts`      | Gets the text of a save. YouTube videos go to `youtube.ts`. X posts go to `read-post.ts` |
+| `fetch-page.ts`   | Fetches a page safely. `public-address.ts` says which addresses are allowed              |
+| `read-page.ts`    | Finds the article with Readability, or else takes the page's text and description        |
+| `page-address.ts` | Decides the page's canonical address after redirects                                     |
+| `read-post.ts`    | Gets a public X post from the embed address                                              |
+| `youtube.ts`      | Gets a video's title, channel, description and transcript                                |
+| `transcript.ts`   | Keeps a transcript with its times in the item's one text column                          |
 
 **What an error does**
 
@@ -545,6 +576,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 
 | Decision                                                                    | Why                                                                                              |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| A post on X is saved without its date                                       | Nothing uses it yet                                                                              |
 | Supabase for database, auth, search, queue and schedule                     | One service, and row-level security covers all data                                              |
 | `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`       | No extra service; a crashed job is picked up again when its lease expires                        |
 | Database functions run with the caller's rights, not their owner's          | Row-level security still applies when a signed-in user calls them                                |
@@ -585,7 +617,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 7   | Bookmark import                                           | In review |
 | 8   | Chunker and embeddings                                    | In review |
 | 9   | Worker, web extraction, retries, Failed tab               | In review |
-| 10  | X post capture                                            | Planned   |
+| 10  | X post capture                                            | In review |
 | 11  | YouTube extraction                                        | In review |
 | 12  | Hybrid search pipeline and API                            | In review |
 | 13  | Search page, ⌘K palette, filters, debug panel             | In review |

@@ -1,4 +1,4 @@
-import type { SourceType } from "@sb/shared";
+import { type SourceType, xPostId } from "@sb/shared";
 
 /** Parameters that say where a visitor came from, not which page it is. */
 const TRACKING_PARAMS = new Set(["fbclid", "gclid", "ref", "si"]);
@@ -24,7 +24,7 @@ export function canonicalizeUrl(input: string): string | null {
   const videoId = youTubeVideoId(url);
   if (videoId) return `https://youtube.com/watch?v=${videoId}`;
 
-  const postId = xPostId(url);
+  const postId = xPostId(input);
   if (postId) return `https://x.com/i/status/${postId}`;
 
   // The same page over http and https is one page.
@@ -51,7 +51,7 @@ export function canonicalizeUrl(input: string): string | null {
 export function detectSource(input: string): SourceType {
   const url = parseWebUrl(input);
   if (url && youTubeVideoId(url)) return "youtube";
-  if (url && xPostId(url)) return "x";
+  if (xPostId(input)) return "x";
   return "web";
 }
 
@@ -72,11 +72,4 @@ export function youTubeVideoId(url: URL): string | null {
     else if (["shorts", "embed", "live"].includes(first ?? "")) id = second;
   }
   return id && VIDEO_ID.test(id) ? id : null;
-}
-
-/** The post's ID, or null for profiles and other sites. */
-function xPostId(url: URL): string | null {
-  const host = bareHost(url).replace(/^(m|mobile)\./, "");
-  if (host !== "x.com" && host !== "twitter.com") return null;
-  return /\/status(?:es)?\/(\d+)/.exec(url.pathname)?.[1] ?? null;
 }

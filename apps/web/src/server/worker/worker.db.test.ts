@@ -134,6 +134,46 @@ describe("a save that works", () => {
   });
 });
 
+describe("an X post", () => {
+  const post = (id: number) => ({
+    source: "x" as const,
+    url: `https://x.com/ada/status/${id}`,
+    canonical_url: `https://x.com/i/status/${id}`,
+  });
+
+  it("uses the text from the browser, however short", async () => {
+    fetchPage.mockClear();
+    const { id } = await add({ ...post(1), captured_text: "Use a pool" });
+    expect(await run(id)).toEqual({ outcome: "ready" });
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect(await chunksOf(id)).toMatchObject([{ text: "Use a pool" }]);
+  });
+
+  it("falls back to the public embed, and says so", async () => {
+    const { id, canonical_url } = await add(post(2));
+    const result = await run(id, {
+      ...deps,
+      fetchPage: async (url) => ({
+        url,
+        kind: "json",
+        body: JSON.stringify({
+          author_name: "Ada",
+          author_url: "https://x.com/ada",
+          html: "<blockquote><p>Use a pool</p></blockquote>",
+        }),
+      }),
+    });
+    expect(result).toEqual({ outcome: "ready" });
+    expect(await get(id)).toMatchObject({
+      canonical_url,
+      title: "Ada (@ada): Use a pool",
+      author: "Ada (@ada)",
+      content_text: "Use a pool",
+      metadata: { capture: "degraded" },
+    });
+  });
+});
+
 describe("a saved video", () => {
   const ID = "dQw4w9WgXcQ";
   const url = `https://youtube.com/watch?v=${ID}`;
