@@ -176,6 +176,105 @@ export const itemPageSchema = z.object({
 });
 export type ItemPage = z.infer<typeof itemPageSchema>;
 
+/** The ways to search. `PRESETS` in `packages/core` says what each one does. */
+export const searchPresetSchema = z.enum(["keyword", "vector", "hybrid"]);
+export type SearchPreset = z.infer<typeof searchPresetSchema>;
+
+const searchTime = z.iso.datetime({ offset: true }).optional();
+
+/** Which saves to search. One of the sources and one of the tags has to match. */
+const searchFiltersSchema = z.object({
+  sources: z.array(sourceTypeSchema).min(1).optional(),
+  tags: z
+    .array(z.string().trim().toLowerCase().min(1))
+    .min(1)
+    .max(MAX_TAGS)
+    .optional(),
+  /** Saved at or after this time. */
+  from: searchTime,
+  /** Saved before this time. */
+  to: searchTime,
+  opened: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+});
+export type SearchFilters = z.output<typeof searchFiltersSchema>;
+
+/** The query string of `GET /api/search`. Lists repeat their name: `tags=a&tags=b`. */
+export const searchSchema = searchFiltersSchema.extend({
+  q: textSchema.pipe(
+    z
+      .string()
+      .min(1, "Type something to search for.")
+      .max(500, "That search is too long."),
+  ),
+  preset: searchPresetSchema.optional(),
+  /** Adds the ranks behind each result. */
+  debug: z
+    .literal("1")
+    .transform(() => true)
+    .optional(),
+});
+export type SearchInput = z.input<typeof searchSchema>;
+export type Search = z.output<typeof searchSchema>;
+
+const passageSchema = z.object({
+  text: z.string(),
+  /** Where the query's words are in `text`, as start and end positions. */
+  highlights: z.array(z.tuple([z.number().int(), z.number().int()])),
+});
+export type Passage = z.infer<typeof passageSchema>;
+
+export const searchResultSchema = z.object({
+  itemId: z.uuid(),
+  title: z.string().nullable(),
+  url: z.string().nullable(),
+  /** Where a click should go: `url`, or the right moment of a video. Null for a note. */
+  openUrl: z.string().nullable(),
+  site: z.string().nullable(),
+  source: sourceTypeSchema,
+  tags: z.array(z.string()),
+  savedAt: z.string(),
+  /** The part that matched. Null if the search was the save's address. */
+  passage: passageSchema.nullable(),
+  /** Which lists had this passage, or `url` if the search was the save's address. */
+  matchedBy: z.array(z.enum(["keyword", "vector", "url"])),
+  /** The passage's place in each list, and its score after merging them. */
+  debug: z
+    .object({
+      keywordRank: z.number().int().nullable(),
+      vectorRank: z.number().int().nullable(),
+      score: z.number(),
+    })
+    .nullable(),
+});
+export type SearchResult = z.infer<typeof searchResultSchema>;
+
+/** Milliseconds spent on each stage. */
+const searchTimingsSchema = z.object({
+  /** Turning the query into a vector. */
+  embed: z.number(),
+  /** Getting both lists from the database. */
+  retrieve: z.number(),
+  /** Getting the saves behind the results. */
+  load: z.number(),
+  total: z.number(),
+});
+export type SearchTimings = z.infer<typeof searchTimingsSchema>;
+
+export const searchResponseSchema = z.object({
+  /** The search's row in the log, to note a click on. Null if it couldn't be logged. */
+  searchId: z.uuid().nullable(),
+  /** The preset that was used, which `notice` explains if it isn't the one asked for. */
+  preset: searchPresetSchema,
+  notice: z.string().nullable(),
+  /** Best first, each save once. */
+  results: z.array(searchResultSchema),
+  timings: searchTimingsSchema,
+});
+export type SearchResponse = z.infer<typeof searchResponseSchema>;
+
 /** The answer to `POST /api/jobs/drain`: what became of the saves it processed. */
 export interface DrainResult {
   ready: number;

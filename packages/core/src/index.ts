@@ -19,3 +19,11 @@ export {
   type EmbeddingErrorKind,
 } from "./embedder";
 export { createOpenAIEmbedder } from "./openai-embedder";
+export { search, type SearchDeps, type SearchOutput } from "./search";
+export {
+  DEFAULT_PRESET,
+  PRESETS,
+  type FusionConfig,
+  type SearchConfig,
+} from "./search/config";
+export { cacheEmbeddings } from "./search/embedding-cache";

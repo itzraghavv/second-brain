@@ -21,6 +21,23 @@ describe("ApiClient", () => {
     );
   });
 
+  it("repeats the name for each value of a list", async () => {
+    const { client, fetch } = clientReturning(
+      Response.json({
+        searchId: null,
+        preset: "hybrid",
+        notice: null,
+        results: [],
+        timings: { embed: 0, retrieve: 0, load: 0, total: 0 },
+      }),
+    );
+    await client.search({ q: "a & b", tags: ["x", "y"] });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://app.example/api/search?q=a+%26+b&tags=x&tags=y",
+      { method: "GET", headers: {} },
+    );
+  });
+
   it("sends its token, if it has one", async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }));
     const client = new ApiClient({ token: "sb_pat_1", fetch });
