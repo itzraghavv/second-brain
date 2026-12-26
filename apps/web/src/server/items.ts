@@ -5,6 +5,7 @@ import {
   type Item,
   type ItemDetail,
   type ItemPage,
+  type ItemStatus,
   type ListItems,
   type SaveItem,
   type SaveItemResult,
@@ -21,6 +22,13 @@ const ITEM_COLUMNS =
   "id, source, status, url, title, author, site, note, selection_text, tags, error, saved_at, last_opened_at";
 
 const CHECK_VIOLATION = "23514";
+
+export interface ItemCounts {
+  /** Queued, or being processed right now. */
+  waiting: number;
+  failed: number;
+  ready: number;
+}
 
 export async function saveItem(
   auth: Auth,
@@ -117,13 +125,7 @@ export async function updateItem(
     .from("items")
     .update({
       ...changes,
-      ...(isNewText && {
-        status: "queued" as const,
-        attempts: 0,
-        next_attempt_at: new Date().toISOString(),
-        locked_until: null,
-        error: null,
-      }),
+      ...(isNewText && queuedAgain()),
     })
     .eq("user_id", userId)
     .eq("id", id)
@@ -135,6 +137,40 @@ export async function updateItem(
   if (error) throw error;
   if (!data) throw notFound();
   return toItem(data);
+}
+
+/** Puts a failed save back in the queue. Any other save is left as it is. */
+export async function retryItem(auth: Auth, id: string): Promise<Item> {
+  const { db, userId } = auth;
+  const { data, error } = await db
+    .from("items")
+    .update(queuedAgain())
+    .eq("user_id", userId)
+    .eq("id", id)
+    .eq("status", "failed")
+    .select(ITEM_COLUMNS)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? toItem(data) : getItem(auth, id);
+}
+
+/** How many saves are in each state. */
+export async function countItems({ db, userId }: Auth): Promise<ItemCounts> {
+  const count = async (...statuses: ItemStatus[]) => {
+    const { count, error } = await db
+      .from("items")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .in("status", statuses);
+    if (error) throw error;
+    return count ?? 0;
+  };
+  const [waiting, failed, ready] = await Promise.all([
+    count("queued", "processing"),
+    count("failed"),
+    count("ready"),
+  ]);
+  return { waiting, failed, ready };
 }
 
 export async function deleteItem({ db, userId }: Auth, id: string) {
@@ -157,6 +193,17 @@ async function getListedItem({ db, userId }: Auth, id: string): Promise<Item> {
     .single();
   if (error) throw error;
   return toItem(data);
+}
+
+/** The columns that make a save a new job. */
+function queuedAgain() {
+  return {
+    status: "queued" as const,
+    attempts: 0,
+    next_attempt_at: new Date().toISOString(),
+    locked_until: null,
+    error: null,
+  };
 }
 
 function notFound() {

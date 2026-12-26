@@ -78,6 +78,11 @@ export class ApiClient {
     return this.#send("PATCH", itemPath(id), itemSchema, changes);
   }
 
+  /** Queues a failed save again. */
+  retryItem(id: string): Promise<Item> {
+    return this.#send("POST", `${itemPath(id)}/retry`, itemSchema);
+  }
+
   async deleteItem(id: string): Promise<void> {
     await this.#request("DELETE", itemPath(id));
   }

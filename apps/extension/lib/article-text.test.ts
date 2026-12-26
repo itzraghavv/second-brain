@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
+import { articleText } from "@sb/shared";
 import { describe, expect, it } from "vitest";
-import { articleText } from "./article-text";
 
 function textOf(html: string) {
   const root = document.createElement("div");

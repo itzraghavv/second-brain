@@ -15,6 +15,7 @@
     "typecheck": "tsc -p supabase/tests && pnpm -r typecheck",
     "test": "vitest run",
     "test:db": "vitest run --config vitest.db.config.ts",
+    "worker:dev": "node scripts/worker-dev.mjs",
     "db:push": "supabase db push --remote",
     "db:types": "supabase gen types --remote --schema public > packages/shared/src/db.types.next.ts && prettier --write packages/shared/src/db.types.next.ts && node -e \"fs.renameSync('packages/shared/src/db.types.next.ts', 'packages/shared/src/db.types.ts')\"",
     "format": "prettier --write ."

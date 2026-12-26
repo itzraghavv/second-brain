@@ -3,8 +3,8 @@
 Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
-links and notes, save pages from the Chrome extension, import your bookmarks, and list
-them. Search is not built yet.
+links and notes, save pages from the Chrome extension, import your bookmarks, and see them
+processed for search. Search is not built yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the
@@ -96,6 +96,33 @@ options.
 
 A build talks to one web app, `http://localhost:3000` by default. For another, set
 `WXT_APP_URL` in `apps/extension/.env.local` and build again.
+
+## Worker
+
+A background worker reads each save and prepares it for search. Until it has, the save shows
+as **Queued**. Set two values in `apps/web/.env.local`:
+
+- `OPENAI_API_KEY`: a key from [OpenAI](https://platform.openai.com/api-keys).
+- `WORKER_SECRET`: any long random text. This prints one:
+  `node -e "console.log(crypto.randomUUID() + crypto.randomUUID())"`
+
+New saves are processed right away. For everything else, such as imported bookmarks and
+retries, run this next to `pnpm dev`:
+
+```bash
+pnpm worker:dev
+```
+
+A deployed app doesn't need it: the database wakes the worker every minute. Tell it where the
+app is, once per project, in the Supabase SQL editor:
+
+```sql
+select vault.create_secret('https://<app>/api/jobs/drain', 'worker_url');
+select vault.create_secret('<WORKER_SECRET>', 'worker_secret');
+```
+
+Saves that couldn't be read are under **Failed** in the list, with the reason and a **Retry**
+button.
 
 ## Checks
 

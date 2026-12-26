@@ -254,7 +254,12 @@ export type Database = {
         Returns: string;
       };
       claim_items: {
-        Args: { p_limit?: number; p_lock_seconds?: number };
+        Args: {
+          p_item_id?: string;
+          p_limit?: number;
+          p_lock_seconds?: number;
+          p_max_attempts?: number;
+        };
         Returns: {
           attempts: number;
           author: string | null;
@@ -290,6 +295,18 @@ export type Database = {
           isOneToOne: false;
           isSetofReturn: true;
         };
+      };
+      finish_item: {
+        Args: {
+          p_chunks?: Json;
+          p_claim_id: string;
+          p_content_hash: string;
+          p_error?: string;
+          p_item_id: string;
+          p_model: string;
+          p_truncated: boolean;
+        };
+        Returns: boolean;
       };
       hybrid_search: {
         Args: {
@@ -355,6 +372,19 @@ export type Database = {
           item_id: string;
         }[];
       };
+      store_page: {
+        Args: {
+          p_author?: string;
+          p_canonical_url: string;
+          p_claim_id: string;
+          p_item_id: string;
+          p_site?: string;
+          p_text: string;
+          p_title?: string;
+        };
+        Returns: string;
+      };
+      wake_worker: { Args: Record<PropertyKey, never>; Returns: undefined };
     };
     Enums: {
       item_status: "queued" | "processing" | "ready" | "failed";

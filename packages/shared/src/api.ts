@@ -161,6 +161,18 @@ export const itemPageSchema = z.object({
 });
 export type ItemPage = z.infer<typeof itemPageSchema>;
 
+/** The answer to `POST /api/jobs/drain`: what became of the saves it processed. */
+export interface DrainResult {
+  ready: number;
+  /** Had a temporary error and were queued again. */
+  retry: number;
+  failed: number;
+  /** Turned out to be the same page as another save. */
+  merged: number;
+  /** Why the worker stopped early, if it did. */
+  stopped?: string;
+}
+
 /** An extension token: a prefix that is easy to recognise, then 32 random bytes. */
 export const accessTokenSchema = z
   .string()

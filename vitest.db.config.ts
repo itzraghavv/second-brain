@@ -19,6 +19,8 @@ export default defineConfig({
   },
   test: {
     include: ["supabase/tests/**/*.test.ts", "apps/web/src/**/*.db.test.ts"],
+    // Some tests claim whatever is queued, also the saves of a test running next to them.
+    fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 30_000,
   },
