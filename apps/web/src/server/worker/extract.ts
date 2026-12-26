@@ -3,6 +3,7 @@ import { PermanentError } from "./errors";
 import type { FetchPage } from "./fetch-page";
 import { pageAddress } from "./page-address";
 import { readPage, type PageContent } from "./read-page";
+import { readPost } from "./read-post";
 
 export type ItemRow = Database["public"]["Tables"]["items"]["Row"];
 
@@ -29,10 +30,19 @@ export async function extract(
   if (item.url === null) return { text: null };
 
   const captured = item.captured_text;
-  if (captured && captured.length > MIN_CAPTURED) return { text: captured };
+  const isPost = item.source === "x";
+  // The extension picks a post's text out of the page, so a short one is just a short post.
+  if (captured && (isPost || captured.length > MIN_CAPTURED)) {
+    return { text: captured };
+  }
   if (item.content_text) return { text: item.content_text };
 
   try {
+    if (isPost) {
+      const post = await readPost(item.url, fetchPage);
+      const canonicalUrl = item.canonical_url ?? item.url;
+      return { text: post.text, page: { ...post, canonicalUrl } };
+    }
     const fetched = await fetchPage(item.url);
     const page = readPage(fetched);
     const canonicalUrl =

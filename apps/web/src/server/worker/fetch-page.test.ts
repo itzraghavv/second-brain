@@ -14,6 +14,10 @@ const routes: Record<string, RequestListener> = {
     response.setHeader("content-type", "text/plain");
     response.end("plain");
   },
+  "/json": (_, response) => {
+    response.setHeader("content-type", "application/json; charset=utf-8");
+    response.end("{}");
+  },
   "/moved": (_, response) => {
     response.writeHead(301, { location: "/page" }).end();
   },
@@ -80,6 +84,17 @@ describe("fetching a page", () => {
       body: "<p>Héllo</p>",
     });
     expect(await fetchLocal(`${base}/text`)).toMatchObject({ kind: "text" });
+  });
+
+  it("returns JSON only to a caller that asked for it", async () => {
+    expect(await fetchLocal(`${base}/json`, "json")).toMatchObject({
+      kind: "json",
+      body: "{}",
+    });
+    await expect(fetchLocal(`${base}/json`)).rejects.toThrow(PermanentError);
+    await expect(fetchLocal(`${base}/page`, "json")).rejects.toThrow(
+      TemporaryError,
+    );
   });
 
   it("follows redirects and says where they ended", async () => {

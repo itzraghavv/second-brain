@@ -10,6 +10,7 @@ export const MAX_URL_LENGTH = 2048;
 /** Longest texts a save can have, in characters. */
 export const MAX_LENGTH = {
   title: 500,
+  author: 200,
   note: 10_000,
   selection: 50_000,
   capturedText: 500_000,
@@ -47,6 +48,7 @@ export const saveItemSchema = z
   .object({
     url: webUrlSchema.optional(),
     title: optionalText(MAX_LENGTH.title),
+    author: optionalText(MAX_LENGTH.author),
     note: optionalText(MAX_LENGTH.note),
     selection: optionalText(MAX_LENGTH.selection),
     capturedText: optionalText(MAX_LENGTH.capturedText),

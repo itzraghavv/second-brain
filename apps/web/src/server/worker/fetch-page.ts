@@ -9,20 +9,37 @@ const TIMEOUT_MS = 15_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 
+const ACCEPT = {
+  page: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
+  json: "application/json",
+};
+
+const KINDS: Record<Wanted, Record<string, FetchedPage["kind"]>> = {
+  page: {
+    "text/html": "html",
+    "application/xhtml+xml": "html",
+    "text/plain": "text",
+    "text/markdown": "text",
+  },
+  json: { "application/json": "json" },
+};
+
 const HEADERS = {
   "user-agent": "Mozilla/5.0 (compatible; SecondBrain/2.0)",
-  accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
   "accept-language": "en,*;q=0.5",
 };
 
 export interface FetchedPage {
   /** Where the redirects ended. */
   url: string;
-  kind: "html" | "text";
+  kind: "html" | "text" | "json";
   body: string;
 }
 
-export type FetchPage = (url: string) => Promise<FetchedPage>;
+/** What the caller can read: a page for people, or an API's answer. */
+export type Wanted = "page" | "json";
+
+export type FetchPage = (url: string, wanted?: Wanted) => Promise<FetchedPage>;
 
 class BlockedAddressError extends Error {}
 
@@ -51,25 +68,29 @@ export function createPageFetcher({
   };
   const agent = new Agent({ connect: { lookup: lookupAllowed } });
 
-  async function send(url: URL, signal: AbortSignal): Promise<Response> {
+  async function send(
+    url: URL,
+    wanted: Wanted,
+    signal: AbortSignal,
+  ): Promise<Response> {
     // An address written as numbers is never looked up.
     const host = url.hostname.replace(/^\[|\]$/g, "");
     if (isIP(host) && !isAllowed(host)) throw new BlockedAddressError();
     return fetch(url, {
       dispatcher: agent,
-      headers: HEADERS,
+      headers: { ...HEADERS, accept: ACCEPT[wanted] },
       redirect: "manual",
       signal,
     });
   }
 
-  return async function fetchPage(address) {
+  return async function fetchPage(address, wanted = "page") {
     const signal = AbortSignal.timeout(timeoutMs);
     let url = parseWebUrl(address);
     try {
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         if (!url) throw new PermanentError("That isn't a web address.");
-        const response = await send(url, signal);
+        const response = await send(url, wanted, signal);
 
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location) {
@@ -83,7 +104,7 @@ export function createPageFetcher({
           await response.body?.cancel();
           throw statusError(response);
         }
-        return { url: url.href, ...(await readBody(response)) };
+        return { url: url.href, ...(await readBody(response, wanted)) };
       }
     } catch (error) {
       throw toKnownError(error);
@@ -94,16 +115,16 @@ export function createPageFetcher({
 
 async function readBody(
   response: Response,
+  wanted: Wanted,
 ): Promise<Pick<FetchedPage, "kind" | "body">> {
   const contentType = response.headers.get("content-type") ?? "text/html";
   const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  const kind = ["text/html", "application/xhtml+xml"].includes(type)
-    ? "html"
-    : ["text/plain", "text/markdown"].includes(type)
-      ? "text"
-      : undefined;
+  const kind = KINDS[wanted][type];
   if (!kind) {
     await response.body?.cancel();
+    if (wanted === "json") {
+      throw new TemporaryError("The site gave an answer we can't read.");
+    }
     throw new PermanentError(
       `Only web pages can be read so far, and this is ${type || "something else"}.`,
     );
