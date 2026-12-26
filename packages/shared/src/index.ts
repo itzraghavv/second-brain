@@ -6,4 +6,5 @@ export type { Database } from "./db";
 export type { Json } from "./db.types";
 export * from "./extension";
 export * from "./item";
+export * from "./item-name";
 export * from "./x";

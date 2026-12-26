@@ -7,6 +7,7 @@ import {
   type ItemPage,
   type ItemStatus,
   type ListItems,
+  type RelatedItems,
   type SaveItem,
   type SaveItemResult,
   type UpdateItem,
@@ -20,6 +21,14 @@ import { decodeCursor, encodeCursor } from "./cursor";
 
 const ITEM_COLUMNS =
   "id, source, status, url, title, author, site, note, selection_text, tags, error, saved_at, last_opened_at";
+
+/** The most related saves to return. The extension's popup shows the first 3. */
+const MAX_RELATED = 5;
+/**
+ * Saves less similar than this aren't called related. A starting value for
+ * text-embedding-3-small: tune it on real saves, and again if the model changes.
+ */
+const MIN_SIMILARITY = 0.35;
 
 const CHECK_VIOLATION = "23514";
 
@@ -112,6 +121,49 @@ export async function getItem(
   if (error) throw error;
   if (!data) throw notFound();
   return { ...toItem(data), chunkCount: data.chunks[0]?.count ?? 0 };
+}
+
+/** The saves closest in meaning, closest first. None if the save has no embedding yet. */
+export async function getRelatedItems(
+  { db, userId }: Auth,
+  id: string,
+): Promise<RelatedItems> {
+  // related_items goes by the owner of the save it is given, so check that first.
+  const own = await db
+    .from("items")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("id", id)
+    .maybeSingle();
+  if (own.error) throw own.error;
+  if (!own.data) throw notFound();
+
+  const closest = await db.rpc("related_items", {
+    p_item_id: id,
+    p_limit: MAX_RELATED,
+  });
+  if (closest.error) throw closest.error;
+  const related = closest.data.filter(
+    ({ similarity }) => similarity >= MIN_SIMILARITY,
+  );
+  if (related.length === 0) return { items: [] };
+
+  const { data, error } = await db
+    .from("items")
+    .select(ITEM_COLUMNS)
+    .eq("user_id", userId)
+    .in(
+      "id",
+      related.map((row) => row.item_id),
+    );
+  if (error) throw error;
+  const rows = new Map(data.map((row) => [row.id, row]));
+  return {
+    items: related.flatMap(({ item_id, similarity }) => {
+      const row = rows.get(item_id);
+      return row ? [{ ...toItem(row), similarity }] : [];
+    }),
+  };
 }
 
 export async function updateItem(

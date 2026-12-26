@@ -27,13 +27,15 @@ body {
 }
 
 main,
-form {
+form,
+section {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
 h1,
+h2,
 p,
 ul,
 blockquote {
@@ -43,6 +45,11 @@ blockquote {
 
 h1 {
   font-size: 14px;
+  font-weight: 600;
+}
+
+h2 {
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -159,6 +166,23 @@ blockquote {
   min-width: 26px;
   min-height: 26px;
   border-radius: 999px;
+}
+
+section {
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+section ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  list-style: none;
+}
+
+section .muted {
+  font-size: 13px;
 }
 
 .outcome {

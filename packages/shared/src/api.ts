@@ -149,6 +149,19 @@ export const itemDetailSchema = itemSchema.extend({
 });
 export type ItemDetail = z.infer<typeof itemDetailSchema>;
 
+/** A save that is about the same thing as another one. */
+export const relatedItemSchema = itemSchema.extend({
+  /** 1 means the same direction in meaning; anything near 0 is unrelated. */
+  similarity: z.number(),
+});
+export type RelatedItem = z.infer<typeof relatedItemSchema>;
+
+/** The answer to `GET /api/items/[id]/related`, closest first. Can be empty. */
+export const relatedItemsSchema = z.object({
+  items: z.array(relatedItemSchema),
+});
+export type RelatedItems = z.infer<typeof relatedItemsSchema>;
+
 export const saveItemResultSchema = z.object({
   item: itemSchema,
   /** True if the page was saved before. `item` is that earlier save. */
