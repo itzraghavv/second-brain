@@ -3,6 +3,7 @@ import {
   admin,
   anonymous,
   axisVector,
+  claimItem,
   createTestUser,
   deleteTestUser,
   must,
@@ -19,7 +20,9 @@ let tokenId: string;
 const PERMISSION_DENIED = "42501";
 
 beforeAll(async () => {
-  [a, b] = await Promise.all([createTestUser(), createTestUser()]);
+  // One at a time, so that afterAll can delete the first if the second fails.
+  a = await createTestUser();
+  b = await createTestUser();
 
   itemId = must(
     await a.db
@@ -35,6 +38,7 @@ beforeAll(async () => {
 
   const chunks = await admin.rpc("replace_chunks", {
     p_item_id: itemId,
+    p_claim_id: await claimItem(itemId),
     p_model: "test",
     p_chunks: [
       {
@@ -244,6 +248,7 @@ describe("worker functions", () => {
 
     const replace = await db().rpc("replace_chunks", {
       p_item_id: itemId,
+      p_claim_id: crypto.randomUUID(),
       p_chunks: [],
       p_model: "test",
     });

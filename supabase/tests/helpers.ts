@@ -51,7 +51,11 @@ export async function createTestUser(): Promise<TestUser> {
 
   const db = connect(publishableKey);
   const signedIn = await db.auth.signInWithPassword({ email, password });
-  if (signedIn.error) throw signedIn.error;
+  if (signedIn.error) {
+    // The caller never gets this user, so it couldn't delete them.
+    await admin.auth.admin.deleteUser(created.data.user.id);
+    throw signedIn.error;
+  }
 
   return { id: created.data.user.id, db };
 }
@@ -61,6 +65,17 @@ export async function deleteTestUser(user: TestUser | undefined) {
   if (!user) return;
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) throw error;
+}
+
+/** Claims one item, like the worker does, without touching anything else in the queue. */
+export async function claimItem(itemId: string): Promise<string> {
+  const claimId = crypto.randomUUID();
+  const { error } = await admin
+    .from("items")
+    .update({ status: "processing", claim_id: claimId })
+    .eq("id", itemId);
+  if (error) throw error;
+  return claimId;
 }
 
 /** Returns the rows, or throws so that a failed setup can't look like a pass. */

@@ -16,7 +16,7 @@
     "test": "vitest run",
     "test:db": "vitest run --config vitest.db.config.ts",
     "db:push": "supabase db push --remote",
-    "db:types": "supabase gen types --remote --schema public > packages/shared/src/db.types.ts && prettier --write packages/shared/src/db.types.ts",
+    "db:types": "supabase gen types --remote --schema public > packages/shared/src/db.types.next.ts && prettier --write packages/shared/src/db.types.next.ts && node -e \"fs.renameSync('packages/shared/src/db.types.next.ts', 'packages/shared/src/db.types.ts')\"",
     "format": "prettier --write ."
   },
   "devDependencies": {
