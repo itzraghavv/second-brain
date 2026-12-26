@@ -2,8 +2,8 @@
 
 Save anything in one click, then find it again by describing it.
 
-Version 2 is a full rewrite and is in progress: you can sign in, but
-not save anything yet.
+Version 2 is a full rewrite and is in progress: you can sign in, save
+links and notes, and list them. Search is not built yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the

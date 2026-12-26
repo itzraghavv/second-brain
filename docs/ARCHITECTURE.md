@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 3, sign-in
+**Last updated:** PR 4, saving and the list
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                                           |
-| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started | Sign-in with GitHub or a magic link, and an empty home page for signed-in users. No API yet.                                                                |
-| `apps/extension`  | Starter | WXT Chrome extension that builds and shows a placeholder popup. Saves nothing and asks for no permissions.                                                  |
-| `packages/shared` | Started | Zod schemas for a save's source and status, and the database types generated from the schema.                                                               |
-| `packages/core`   | Empty   | Package only.                                                                                                                                               |
-| `supabase`        | Built   | Five tables, row-level security, worker and search functions, and the sign-up allow list. Tests for all of it. The web app uses it only for sign-in so far. |
-| `eval`            | Empty   | Package only.                                                                                                                                               |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                           |
+| Part              | State   | What is there now                                                                                                                 |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started | Sign-in, the items API, and a page that saves links and notes and lists them. Saves stay `queued`: nothing processes them yet.    |
+| `apps/extension`  | Starter | WXT Chrome extension that builds and shows a placeholder popup. Saves nothing and asks for no permissions.                        |
+| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                   |
+| `packages/core`   | Started | The URL canonicalizer.                                                                                                            |
+| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.    |
+| `eval`            | Empty   | Package only.                                                                                                                     |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests. |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -87,13 +87,14 @@ Everything is in `supabase/migrations`. Change it only by adding a migration.
 | `api_tokens`     | An extension token, stored as a hash | List, rename and revoke, never see hashes |
 | `allowed_emails` | An email that may create an account  | Nothing                                   |
 
-| Function                | Does                                                   | Who can run it          |
-| ----------------------- | ------------------------------------------------------ | ----------------------- |
-| `claim_items`           | Leases due items to a worker, never the same one twice | Worker only             |
-| `replace_chunks`        | Swaps an item's chunks and marks it ready, in one step | Worker only             |
-| `hybrid_search`         | Returns keyword and vector matches with their ranks    | Signed-in users, worker |
-| `related_items`         | Returns the items closest to one item                  | Signed-in users, worker |
-| `require_allowed_email` | Refuses a sign-up unless the email is on the list      | Supabase Auth, tests    |
+| Function                | Does                                                       | Who can run it          |
+| ----------------------- | ---------------------------------------------------------- | ----------------------- |
+| `save_item`             | Saves a page, or adds to the earlier save of the same page | Signed-in users, worker |
+| `claim_items`           | Leases due items to a worker, never the same one twice     | Worker only             |
+| `replace_chunks`        | Swaps an item's chunks and marks it ready, in one step     | Worker only             |
+| `hybrid_search`         | Returns keyword and vector matches with their ranks        | Signed-in users, worker |
+| `related_items`         | Returns the items closest to one item                      | Signed-in users, worker |
+| `require_allowed_email` | Refuses a sign-up unless the email is on the list          | Supabase Auth, tests    |
 
 **Two ways in.** The publishable key acts as the signed-in user, and row-level
 security limits it to their rows. The secret key skips row-level security, so server
@@ -126,6 +127,34 @@ sequenceDiagram
 - **Allow list:** Supabase Auth calls `require_allowed_email` before it creates an account.
   The hook has to be switched on per project, so development can stay open.
 - **Magic links** only work in the browser that asked for them.
+
+## Saving (built)
+
+`POST /api/items` takes a link, a note, or both.
+
+1. `packages/core` turns the link into its **canonical form**: no tracking parameters,
+   `www.`, trailing slash or `#section`, and one form per YouTube video or X post. It only
+   identifies the page. The original address is what gets opened and fetched.
+2. The `save_item` function inserts the save, or finds the earlier one with the same
+   canonical form. It is one database call, so two saves at once can't collide.
+3. For a page saved before, the new note, selection and tags are **added** to the earlier
+   save. If there is new text to search, the save goes back to `queued`.
+
+| Route             | Method | Does                                                            |
+| ----------------- | ------ | --------------------------------------------------------------- |
+| `/api/items`      | GET    | Lists saves, newest first. Filters: source, status, tag, opened |
+| `/api/items`      | POST   | Saves. Answers 200 with `duplicate: true` for an earlier save   |
+| `/api/items/[id]` | GET    | One save, with its number of chunks                             |
+| `/api/items/[id]` | PATCH  | Changes the title, note or tags                                 |
+| `/api/items/[id]` | DELETE | Deletes the save and its chunks                                 |
+
+Routes are thin: `src/server/api.ts` checks the user and the request, and
+`src/server/items.ts` holds the queries. Every query there filters by `user_id` itself,
+because extension tokens (PR 5) will skip row-level security.
+
+**For the worker (PR 9):** a save can go back to `queued` while it is being processed.
+`replace_chunks` leaves it queued then, and the failure path must do the same. The content
+hash that skips unchanged text has to cover the note and selection too.
 
 ## Where code goes
 
@@ -166,7 +195,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 1   | `v1-legacy` branch, repo layout, CI                       | In review |
 | 2   | Supabase projects, first migration, data-isolation tests  | In review |
 | 3   | Sign-in and protected layout                              | In review |
-| 4   | URL canonicalizer, items API, list page, notes            | Planned   |
+| 4   | URL canonicalizer, items API, list page, notes            | In review |
 | 5   | Extension tokens and Connect page                         | Planned   |
 | 6   | Extension popup, page capture, right-click menu, shortcut | Planned   |
 | 7   | Bookmark import                                           | Planned   |
