@@ -18,6 +18,8 @@ export default defineConfig({
       // activeTab gives access to a page only when the user saves it, so Chrome doesn't
       // warn that the extension can read every site.
       permissions: ["activeTab", "contextMenus", "scripting", "storage"],
+      // Asked for only when the user imports their bookmarks.
+      optional_permissions: ["bookmarks"],
       // Lets the extension call the API, which sends no CORS headers.
       host_permissions: [app],
       // Lets the app's Connect page send the extension its token.

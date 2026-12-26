@@ -3,8 +3,8 @@
 Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
-links and notes, save pages from the Chrome extension, and list them. Search is not built
-yet.
+links and notes, save pages from the Chrome extension, import your bookmarks, and list
+them. Search is not built yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the
@@ -36,6 +36,15 @@ own Chrome instead:
 
 Save from the icon, the right-click menu, or with Alt+Shift+S. If the shortcut does
 nothing, another extension may already use it: set one at `chrome://extensions/shortcuts`.
+
+## Import bookmarks
+
+- **From a file:** export your bookmarks from the browser, then open `/import` in the web app.
+  It is also linked from Settings.
+- **From Chrome:** open the extension's options and choose **Import bookmarks**. The Chrome
+  that `pnpm dev:extension` opens has none of yours, so load the extension in your own.
+
+You can import again at any time: pages you already saved are left as they are.
 
 ## Database
 

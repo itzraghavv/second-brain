@@ -8,6 +8,7 @@ import {
   must,
   type TestUser,
 } from "../../../../supabase/tests/helpers";
+import * as importRoute from "@/app/api/imports/bookmarks/route";
 import * as itemRoute from "@/app/api/items/[id]/route";
 import * as itemsRoute from "@/app/api/items/route";
 import * as tokenRoute from "@/app/api/tokens/[id]/route";
@@ -195,6 +196,36 @@ describe("A's token and B's data", () => {
       await admin.from("items").select("note").eq("id", itemB).single(),
     );
     expect(other.note).toBeNull();
+  });
+
+  it("imports bookmarks for A only", async () => {
+    const imported = "https://example.com/imported-with-a-token";
+    const response = await importRoute.POST(
+      request("POST", "/api/imports/bookmarks", tokenA, {
+        bookmarks: [
+          { url: "https://example.com/shared", title: "From A" },
+          { url: imported },
+        ],
+      }),
+    );
+    expect(await response.json()).toEqual({
+      added: 1,
+      alreadySaved: 1,
+      skipped: 0,
+    });
+
+    const other = must(
+      await admin.from("items").select("title").eq("id", itemB).single(),
+    );
+    expect(other.title).toBe("Private");
+    const owners = must(
+      await admin
+        .from("items")
+        .select("user_id")
+        .eq("url", imported)
+        .in("user_id", [a.id, b.id]),
+    );
+    expect(owners).toEqual([{ user_id: a.id }]);
   });
 
   it("works for A even when the browser is signed in as B", async () => {

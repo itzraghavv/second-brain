@@ -2,6 +2,7 @@ import type { z } from "zod";
 import {
   createdTokenSchema,
   errorResponseSchema,
+  importResultSchema,
   itemDetailSchema,
   itemPageSchema,
   itemSchema,
@@ -10,6 +11,8 @@ import {
   type CreatedToken,
   type CreateTokenInput,
   type ErrorCode,
+  type ImportBookmarksInput,
+  type ImportResult,
   type Item,
   type ItemDetail,
   type ItemPage,
@@ -89,6 +92,16 @@ export class ApiClient {
 
   async revokeToken(id: string): Promise<void> {
     await this.#request("DELETE", `/api/tokens/${encodeURIComponent(id)}`);
+  }
+
+  /** Sends one batch. For a whole list, use the function `importBookmarks`. */
+  importBatch(input: ImportBookmarksInput): Promise<ImportResult> {
+    return this.#send(
+      "POST",
+      "/api/imports/bookmarks",
+      importResultSchema,
+      input,
+    );
   }
 
   async #send<T>(

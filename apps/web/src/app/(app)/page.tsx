@@ -67,9 +67,17 @@ async function Saves({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
       </div>
       {items.length === 0 ? (
         <p className="text-muted py-4">
-          {source || cursor
-            ? "Nothing here."
-            : "Nothing saved yet. Add a link or a note above."}
+          {source || cursor ? (
+            "Nothing here."
+          ) : (
+            <>
+              Nothing saved yet. Add a link or a note above, or{" "}
+              <Link href="/import" className="underline underline-offset-4">
+                import your bookmarks
+              </Link>
+              .
+            </>
+          )}
         </p>
       ) : (
         <ul>

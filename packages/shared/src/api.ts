@@ -72,6 +72,44 @@ export const updateItemSchema = z
 export type UpdateItemInput = z.input<typeof updateItemSchema>;
 export type UpdateItem = z.output<typeof updateItemSchema>;
 
+/** Most bookmarks in one request. `importBookmarks` splits longer lists. */
+export const MAX_IMPORT_BATCH = 500;
+
+/** Shortens instead of refusing, because nobody can fix one bookmark among hundreds. */
+const clippedText = (max: number) =>
+  textSchema.transform((text) => text.slice(0, max).toWellFormed().trim());
+
+const bookmarkSchema = z.object({
+  // Any text: addresses that can't be saved are counted as skipped.
+  url: textSchema,
+  title: clippedText(500)
+    .transform((title) => title || undefined)
+    .optional(),
+  tags: z
+    .array(clippedText(50).pipe(z.string().toLowerCase()))
+    .transform((tags) => [...new Set(tags)].filter(Boolean).slice(0, 20))
+    .default([]),
+  /** When it was bookmarked. Now, if left out. */
+  savedAt: z.iso.datetime().optional(),
+});
+export type Bookmark = z.input<typeof bookmarkSchema>;
+
+/** `POST /api/imports/bookmarks` */
+export const importBookmarksSchema = z.object({
+  bookmarks: z.array(bookmarkSchema).max(MAX_IMPORT_BATCH),
+});
+export type ImportBookmarksInput = z.input<typeof importBookmarksSchema>;
+export type ImportBookmarks = z.output<typeof importBookmarksSchema>;
+
+export const importResultSchema = z.object({
+  added: z.number().int(),
+  /** Pages saved before, or listed twice. The earlier save stays as it is. */
+  alreadySaved: z.number().int(),
+  /** Not web pages, or addresses too long to save. */
+  skipped: z.number().int(),
+});
+export type ImportResult = z.infer<typeof importResultSchema>;
+
 /** The query string of `GET /api/items`. */
 export const listItemsSchema = z.object({
   source: sourceTypeSchema.optional(),

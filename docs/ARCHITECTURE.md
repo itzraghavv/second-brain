@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 6, saving from the extension
+**Last updated:** PR 7, bookmark import
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                                                              |
-| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them, extension tokens in Settings, and the Connect page. Saves stay `queued`: nothing processes them yet. |
-| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut.                                                      |
-| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                                                                |
-| `packages/core`   | Started | The URL canonicalizer.                                                                                                                                                         |
-| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.                                                 |
-| `eval`            | Empty   | Package only.                                                                                                                                                                  |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                              |
+| Part              | State   | What is there now                                                                                                                                                                                           |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them, extension tokens in Settings, the Connect page, and bookmark import from a file. Saves stay `queued`: nothing processes them yet. |
+| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut. Imports Chrome's bookmarks from its options page.                                 |
+| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                                                                                             |
+| `packages/core`   | Started | The URL canonicalizer.                                                                                                                                                                                      |
+| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.                                                                              |
+| `eval`            | Empty   | Package only.                                                                                                                                                                                               |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                           |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -43,7 +43,7 @@ flowchart LR
 
 ### Life of a save
 
-1. The extension, bookmark import or web app calls `POST /api/items`. The URL is
+1. The extension or web app calls `POST /api/items`, or the bookmark import. The URL is
    put in a canonical form, so saving the same page twice finds the first save.
 2. The save becomes a row in `items` with status `queued`. **That row is the job**;
    there is no separate queue.
@@ -230,6 +230,38 @@ sequenceDiagram
 - **Errors:** a 401 turns the popup's form into a Reconnect button. After a silent save, ✗
   stays on the icon and its tooltip gives the reason.
 
+## Importing bookmarks (built)
+
+Two ways in, one route. Both turn bookmarks into the same list, and `importBookmarks` in
+`packages/shared` sends it in batches of 500.
+
+```mermaid
+flowchart LR
+  file[HTML file on /import] -->|read in the browser| list[List of bookmarks]
+  chrome[chrome.bookmarks, extension options] --> list
+  list -->|batches of 500| api[POST /api/imports/bookmarks]
+  api -->|one insert per batch| items[(items, queued)]
+```
+
+| Route                    | Method | Does                                                      | Takes a token |
+| ------------------------ | ------ | --------------------------------------------------------- | ------------- |
+| `/api/imports/bookmarks` | POST   | Saves up to 500, and counts added, already saved, skipped | Yes           |
+
+- **The file is read in the browser** by `src/lib/bookmark-file.ts` and never uploaded.
+  Exports hold every site's icon and can be larger than Vercel accepts in one request.
+- **What is kept:** address, title, the date it was bookmarked (as `saved_at`), and the
+  folders it is in, as tags.
+- **Repeats:** a page that was saved before, or is in the list twice, is counted and left as
+  it is. Unlike a save, an import never adds to an earlier one.
+- **Skipped:** anything that isn't a web page, such as `javascript:` bookmarks, and addresses
+  that are too long. One bad bookmark never stops the rest.
+- **If a batch fails,** the earlier ones stay. Importing again picks up the rest.
+- **Permission:** the extension asks for `bookmarks` when the user clicks Import, not when it
+  is installed.
+
+**For the worker (PR 9):** `claim_items` takes the oldest job first, so a new save waits
+behind a whole import unless the drain that follows a save claims that item itself.
+
 ## Where code goes
 
 | Folder            | Holds                                            | May import           |
@@ -262,6 +294,8 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | Only allow-listed emails can sign up in production                       | Strangers can't spend the API budget                                                      |
 | Saving a page again adds the new note or selection to the existing save  | Nothing the user typed is lost                                                            |
 | The extension sends the page's own address, not its `rel=canonical` link | Pages that change without reloading can keep the previous page's link in place            |
+| Importing a page that was saved before changes nothing                   | An import can be repeated, or continued after an error                                    |
+| Bookmark folders become tags, except the browser's own top folders       | It is the only sorting the user did, and the tag filter can use it                        |
 | v1 kept as the branch `v1-legacy`                                        | Full rewrite in the same repo without losing the old code                                 |
 
 ## PR map
@@ -274,7 +308,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 4   | URL canonicalizer, items API, list page, notes            | In review |
 | 5   | Extension tokens and Connect page                         | In review |
 | 6   | Extension popup, page capture, right-click menu, shortcut | In review |
-| 7   | Bookmark import                                           | Planned   |
+| 7   | Bookmark import                                           | In review |
 | 8   | Chunker and embeddings                                    | Planned   |
 | 9   | Worker, web extraction, retries, Failed tab               | Planned   |
 | 10  | X post capture                                            | Planned   |
