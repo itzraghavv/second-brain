@@ -3,14 +3,14 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 4, saving and the list
+**Last updated:** PR 6, saving from the extension
 
 ## Built so far
 
 | Part              | State   | What is there now                                                                                                                 |
 | ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web`        | Started | Sign-in, the items API, and a page that saves links and notes and lists them. Saves stay `queued`: nothing processes them yet.    |
-| `apps/extension`  | Starter | WXT Chrome extension that builds and shows a placeholder popup. Saves nothing and asks for no permissions.                        |
+| `apps/extension`  | Started | Saves pages, selections and links from a popup, the right-click menu and a shortcut. Bookmarks and X posts come later.            |
 | `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                   |
 | `packages/core`   | Started | The URL canonicalizer.                                                                                                            |
 | `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.    |
@@ -156,6 +156,39 @@ because extension tokens (PR 5) will skip row-level security.
 `replace_chunks` leaves it queued then, and the failure path must do the same. The content
 hash that skips unchanged text has to cover the note and selection too.
 
+## Saving from the browser (built)
+
+| From                   | Saves                                                  | Reply                     |
+| ---------------------- | ------------------------------------------------------ | ------------------------- |
+| Popup                  | The page, with a title, note and tags the user can set | In the popup              |
+| Right-click menu       | The page, the selected text on it, or a link           | Badge on the icon: ✓ or ✗ |
+| Shortcut (Alt+Shift+S) | The page, and any selected text                        | Badge on the icon: ✓ or ✗ |
+
+```mermaid
+sequenceDiagram
+  participant P as Popup
+  participant B as Background script
+  participant T as Page
+  participant W as Web app
+  P->>T: Run capture.js
+  T-->>P: Title, article text, selected text
+  P->>B: Save this, with the note and tags
+  B->>W: POST /api/items with the token
+  W-->>B: The save, and whether it was there before
+  B-->>P: "Saved" or "Already saved on 27 Dec 2026"
+```
+
+- **Reading the page:** `lib/capture.ts` finds the article with Readability, or takes all
+  visible text if there is none. Because this happens in the user's own tab, it also works
+  on pages behind a login. A saved link has no text; the worker will fetch it.
+- **Text format:** `lib/article-text.ts` separates paragraphs with a blank line and marks
+  headings with `#` to `###`, which is what the chunker (PR 8) splits on.
+- **Who sends:** always the background script. Chrome destroys the popup, and its requests,
+  when the user clicks elsewhere. The menu and shortcut skip the popup and start there.
+- **Access to pages:** only the current tab, and only when the user saves (`activeTab`).
+- **Errors:** a 401 turns the popup's form into a Reconnect button. After a silent save, ✗
+  stays on the icon and its tooltip gives the reason.
+
 ## Where code goes
 
 | Folder            | Holds                                            | May import           |
@@ -172,21 +205,22 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 
 ## Decisions
 
-| Decision                                                                | Why                                                                                       |
-| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Supabase for database, auth, search, queue and schedule                 | One service, and row-level security covers all data                                       |
-| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`   | No extra service; a crashed job is picked up again when its lease expires                 |
-| Database functions run with the caller's rights, not their owner's      | Row-level security still applies when a signed-in user calls them                         |
-| Saving again during processing leaves the item `queued`                 | `replace_chunks` only marks a `processing` item ready, so the new text is still processed |
-| Supabase's new publishable and secret keys                              | The older `anon` and `service_role` keys are being retired                                |
-| Rank fusion in TypeScript, not SQL                                      | The eval can change settings without a migration                                          |
-| OpenAI `text-embedding-3-small`, 1536 dimensions                        | Good quality at low cost; sits behind an interface so it can be swapped                   |
-| Voyage for re-ranking                                                   | Its free allowance covers repeated eval runs                                              |
-| Extension signs in with a revocable token                               | Simpler than sharing a login session with an extension; only the hash is stored           |
-| Signing in runs on the server, with no Supabase client in the browser   | The session stays out of reach of page scripts                                            |
-| Only allow-listed emails can sign up in production                      | Strangers can't spend the API budget                                                      |
-| Saving a page again adds the new note or selection to the existing save | Nothing the user typed is lost                                                            |
-| v1 kept as the branch `v1-legacy`                                       | Full rewrite in the same repo without losing the old code                                 |
+| Decision                                                                 | Why                                                                                       |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Supabase for database, auth, search, queue and schedule                  | One service, and row-level security covers all data                                       |
+| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`    | No extra service; a crashed job is picked up again when its lease expires                 |
+| Database functions run with the caller's rights, not their owner's       | Row-level security still applies when a signed-in user calls them                         |
+| Saving again during processing leaves the item `queued`                  | `replace_chunks` only marks a `processing` item ready, so the new text is still processed |
+| Supabase's new publishable and secret keys                               | The older `anon` and `service_role` keys are being retired                                |
+| Rank fusion in TypeScript, not SQL                                       | The eval can change settings without a migration                                          |
+| OpenAI `text-embedding-3-small`, 1536 dimensions                         | Good quality at low cost; sits behind an interface so it can be swapped                   |
+| Voyage for re-ranking                                                    | Its free allowance covers repeated eval runs                                              |
+| Extension signs in with a revocable token                                | Simpler than sharing a login session with an extension; only the hash is stored           |
+| Signing in runs on the server, with no Supabase client in the browser    | The session stays out of reach of page scripts                                            |
+| Only allow-listed emails can sign up in production                       | Strangers can't spend the API budget                                                      |
+| Saving a page again adds the new note or selection to the existing save  | Nothing the user typed is lost                                                            |
+| The extension sends the page's own address, not its `rel=canonical` link | Pages that change without reloading can keep the previous page's link in place            |
+| v1 kept as the branch `v1-legacy`                                        | Full rewrite in the same repo without losing the old code                                 |
 
 ## PR map
 
@@ -197,7 +231,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 3   | Sign-in and protected layout                              | In review |
 | 4   | URL canonicalizer, items API, list page, notes            | In review |
 | 5   | Extension tokens and Connect page                         | Planned   |
-| 6   | Extension popup, page capture, right-click menu, shortcut | Planned   |
+| 6   | Extension popup, page capture, right-click menu, shortcut | In review |
 | 7   | Bookmark import                                           | Planned   |
 | 8   | Chunker and embeddings                                    | Planned   |
 | 9   | Worker, web extraction, retries, Failed tab               | Planned   |
