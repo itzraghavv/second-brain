@@ -1,4 +1,5 @@
 export * from "./api";
 export * from "./client";
-export type { Database, Json } from "./db.types";
+export type { Database } from "./db";
+export type { Json } from "./db.types";
 export * from "./item";
