@@ -3,7 +3,7 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 7, bookmark import
+**Last updated:** PR 8, chunking and embedding
 
 ## Built so far
 
@@ -12,7 +12,7 @@ Every PR that changes the system updates this file.
 | `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them, extension tokens in Settings, the Connect page, and bookmark import from a file. Saves stay `queued`: nothing processes them yet. |
 | `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut. Imports Chrome's bookmarks from its options page.                                 |
 | `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                                                                                             |
-| `packages/core`   | Started | The URL canonicalizer.                                                                                                                                                                                      |
+| `packages/core`   | Started | The URL canonicalizer, the chunker and the OpenAI embedding adapter. Nothing calls the last two until the worker exists (PR 9).                                                                             |
 | `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.                                                                              |
 | `eval`            | Empty   | Package only.                                                                                                                                                                                               |
 | CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                           |
@@ -262,6 +262,41 @@ flowchart LR
 **For the worker (PR 9):** `claim_items` takes the oldest job first, so a new save waits
 behind a whole import unless the drain that follows a save claims that item itself.
 
+## Chunking and embedding (built, not used yet)
+
+Both live in `packages/core`. The worker (PR 9) will call them in this order:
+
+```mermaid
+flowchart LR
+  save[Text, note, selection] --> chunkItem --> embeddingText --> embed[embedder.embed] --> replace_chunks
+```
+
+**The chunker** (`chunker.ts`) is one function, `chunkItem`. Sizes are in tokens.
+
+| Rule          | Value                                                                                   |
+| ------------- | --------------------------------------------------------------------------------------- |
+| Size          | Fills up to 400, never more than 512. Up to 512 in total stays one chunk                |
+| Where it cuts | At a heading or paragraph; inside a paragraph only if it is too long, between sentences |
+| Smallest      | 120, so short sections share a chunk. The last chunk of a text can be smaller           |
+| Overlap       | The last 60 or so are repeated in the next chunk, as whole sentences                    |
+| Your words    | The selection and note come first, in a chunk of their own                              |
+| Transcripts   | Lines are grouped by the minute, and `metadata.t_start` says where the chunk begins     |
+| Limit         | 300 chunks. After that, `truncated` is true                                             |
+
+- **Context:** each chunk also gets "title | site | heading". It is embedded in front of the
+  text and weighs more in keyword search, so a passage is found by what the page is about.
+- **Token counts** come from `gpt-tokenizer`, with the encoding OpenAI's model uses.
+
+**The embedder** is an interface (`embedder.ts`) with one adapter (`openai-embedder.ts`). It
+sends 96 texts per request and never retries, because the job queue does that. A failure is an
+`EmbeddingError` whose `kind` says what to do:
+
+| Kind        | Example                           | For the worker (PR 9)                               |
+| ----------- | --------------------------------- | --------------------------------------------------- |
+| `temporary` | Rate limit, timeout, server error | Queue it again, after `retryAfterMs` if that is set |
+| `setup`     | Wrong key, budget used up         | Stop, and don't blame the save: all would fail      |
+| `input`     | OpenAI refuses this text          | Mark the save failed                                |
+
 ## Where code goes
 
 | Folder            | Holds                                            | May import           |
@@ -278,25 +313,26 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 
 ## Decisions
 
-| Decision                                                                 | Why                                                                                       |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Supabase for database, auth, search, queue and schedule                  | One service, and row-level security covers all data                                       |
-| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`    | No extra service; a crashed job is picked up again when its lease expires                 |
-| Database functions run with the caller's rights, not their owner's       | Row-level security still applies when a signed-in user calls them                         |
-| Saving again during processing leaves the item `queued`                  | `replace_chunks` only marks a `processing` item ready, so the new text is still processed |
-| Supabase's new publishable and secret keys                               | The older `anon` and `service_role` keys are being retired                                |
-| Rank fusion in TypeScript, not SQL                                       | The eval can change settings without a migration                                          |
-| OpenAI `text-embedding-3-small`, 1536 dimensions                         | Good quality at low cost; sits behind an interface so it can be swapped                   |
-| Voyage for re-ranking                                                    | Its free allowance covers repeated eval runs                                              |
-| Extension signs in with a revocable token                                | Simpler than sharing a login session with an extension; only the hash is stored           |
-| An extension build talks to one web app address                          | A token can only ever be sent to the app that made it                                     |
-| Signing in runs on the server, with no Supabase client in the browser    | The session stays out of reach of page scripts                                            |
-| Only allow-listed emails can sign up in production                       | Strangers can't spend the API budget                                                      |
-| Saving a page again adds the new note or selection to the existing save  | Nothing the user typed is lost                                                            |
-| The extension sends the page's own address, not its `rel=canonical` link | Pages that change without reloading can keep the previous page's link in place            |
-| Importing a page that was saved before changes nothing                   | An import can be repeated, or continued after an error                                    |
-| Bookmark folders become tags, except the browser's own top folders       | It is the only sorting the user did, and the tag filter can use it                        |
-| v1 kept as the branch `v1-legacy`                                        | Full rewrite in the same repo without losing the old code                                 |
+| Decision                                                                 | Why                                                                                              |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Supabase for database, auth, search, queue and schedule                  | One service, and row-level security covers all data                                              |
+| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`    | No extra service; a crashed job is picked up again when its lease expires                        |
+| Database functions run with the caller's rights, not their owner's       | Row-level security still applies when a signed-in user calls them                                |
+| Saving again during processing leaves the item `queued`                  | `replace_chunks` only marks a `processing` item ready, so the new text is still processed        |
+| Supabase's new publishable and secret keys                               | The older `anon` and `service_role` keys are being retired                                       |
+| Rank fusion in TypeScript, not SQL                                       | The eval can change settings without a migration                                                 |
+| OpenAI `text-embedding-3-small`, 1536 dimensions                         | Good quality at low cost; sits behind an interface so it can be swapped                          |
+| `gpt-tokenizer` instead of the plan's `js-tiktoken`                      | Same counts, but over 100 times faster on Chinese or Japanese text, which could stall the worker |
+| Voyage for re-ranking                                                    | Its free allowance covers repeated eval runs                                                     |
+| Extension signs in with a revocable token                                | Simpler than sharing a login session with an extension; only the hash is stored                  |
+| An extension build talks to one web app address                          | A token can only ever be sent to the app that made it                                            |
+| Signing in runs on the server, with no Supabase client in the browser    | The session stays out of reach of page scripts                                                   |
+| Only allow-listed emails can sign up in production                       | Strangers can't spend the API budget                                                             |
+| Saving a page again adds the new note or selection to the existing save  | Nothing the user typed is lost                                                                   |
+| The extension sends the page's own address, not its `rel=canonical` link | Pages that change without reloading can keep the previous page's link in place                   |
+| Importing a page that was saved before changes nothing                   | An import can be repeated, or continued after an error                                           |
+| Bookmark folders become tags, except the browser's own top folders       | It is the only sorting the user did, and the tag filter can use it                               |
+| v1 kept as the branch `v1-legacy`                                        | Full rewrite in the same repo without losing the old code                                        |
 
 ## PR map
 
@@ -309,7 +345,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 5   | Extension tokens and Connect page                         | In review |
 | 6   | Extension popup, page capture, right-click menu, shortcut | In review |
 | 7   | Bookmark import                                           | In review |
-| 8   | Chunker and embeddings                                    | Planned   |
+| 8   | Chunker and embeddings                                    | In review |
 | 9   | Worker, web extraction, retries, Failed tab               | Planned   |
 | 10  | X post capture                                            | Planned   |
 | 11  | YouTube extraction                                        | Planned   |
