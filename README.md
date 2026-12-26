@@ -4,7 +4,7 @@ Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
 links and notes, save pages from the Chrome extension, import your bookmarks, and see them
-processed for search. Search is not built yet.
+processed for search. Search has an API but no page yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the
@@ -123,6 +123,12 @@ select vault.create_secret('<WORKER_SECRET>', 'worker_secret');
 
 Saves that couldn't be read are under **Failed** in the list, with the reason and a **Retry**
 button.
+
+## Search
+
+There is no search page yet. While signed in, open
+`http://localhost:3000/api/search?q=your+search&debug=1` to see the results as JSON. Search by
+meaning needs `OPENAI_API_KEY`; without it, only exact words are found.
 
 ## Checks
 

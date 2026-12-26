@@ -8,7 +8,7 @@ const DIMS = 1536;
 
 /** Full chunks in a batch this size stay far below OpenAI's 300,000 tokens per request. */
 const BATCH_SIZE = 96;
-const TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** A 429 with one of these means the budget is used up, and waiting won't help. */
 const OUT_OF_BUDGET =
@@ -34,9 +34,15 @@ const errorSchema = z.object({
 /** An Embedder that calls OpenAI. It never retries: the job queue does that. */
 export function createOpenAIEmbedder(options: {
   apiKey: string;
+  /** For each request. A search can't wait as long as the worker can. */
+  timeoutMs?: number;
   fetch?: typeof fetch;
 }): Embedder {
-  const { apiKey, fetch: send = fetch } = options;
+  const {
+    apiKey,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    fetch: send = fetch,
+  } = options;
 
   async function embedBatch(texts: string[]): Promise<number[][]> {
     let response: Response;
@@ -49,7 +55,7 @@ export function createOpenAIEmbedder(options: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ model: MODEL, dimensions: DIMS, input: texts }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       body = parseJson(await response.text());
     } catch (cause) {

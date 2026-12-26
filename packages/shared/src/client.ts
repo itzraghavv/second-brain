@@ -7,6 +7,7 @@ import {
   itemPageSchema,
   itemSchema,
   saveItemResultSchema,
+  searchResponseSchema,
   tokenListSchema,
   type CreatedToken,
   type CreateTokenInput,
@@ -19,6 +20,8 @@ import {
   type ListItemsInput,
   type SaveItemInput,
   type SaveItemResult,
+  type SearchInput,
+  type SearchResponse,
   type TokenList,
   type UpdateItemInput,
 } from "./api";
@@ -62,12 +65,15 @@ export class ApiClient {
   }
 
   listItems(query: ListItemsInput = {}): Promise<ItemPage> {
-    const params = new URLSearchParams();
-    for (const [name, value] of Object.entries(query)) {
-      if (value !== undefined) params.set(name, String(value));
-    }
-    const search = params.size > 0 ? `?${params}` : "";
-    return this.#send("GET", `/api/items${search}`, itemPageSchema);
+    return this.#send("GET", `/api/items${queryString(query)}`, itemPageSchema);
+  }
+
+  search(input: SearchInput): Promise<SearchResponse> {
+    return this.#send(
+      "GET",
+      `/api/search${queryString(input)}`,
+      searchResponseSchema,
+    );
   }
 
   getItem(id: string): Promise<ItemDetail> {
@@ -148,4 +154,14 @@ export class ApiClient {
 
 function itemPath(id: string) {
   return `/api/items/${encodeURIComponent(id)}`;
+}
+
+/** Leaves out what isn't set, and repeats the name for each value of a list. */
+function queryString(query: object): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (value === undefined) continue;
+    for (const one of [value].flat()) params.append(name, String(one));
+  }
+  return params.size > 0 ? `?${params}` : "";
 }
