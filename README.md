@@ -3,7 +3,8 @@
 Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
-links and notes, save pages from a Chrome extension, and list them. Search is not built yet.
+links and notes, save pages from the Chrome extension, and list them. Search is not built
+yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the
@@ -73,6 +74,19 @@ In the Supabase dashboard, for each project:
 
 Supabase's built-in email service sends two messages an hour, and only to members of your
 Supabase organization. Use GitHub, or set up your own SMTP server, for anything more.
+
+## Extension
+
+`pnpm dev:extension` opens a separate Chrome with the extension loaded. To use your own
+Chrome, run `pnpm --filter extension build`, open `chrome://extensions`, turn on Developer
+mode, choose **Load unpacked** and pick `apps/extension/.output/chrome-mv3`.
+
+To connect it, start the web app, open the extension's options and choose **Connect**. If
+that doesn't work, create a token under **Settings** in the web app and paste it into the
+options.
+
+A build talks to one web app, `http://localhost:3000` by default. For another, set
+`WXT_APP_URL` in `apps/extension/.env.local` and build again.
 
 ## Checks
 

@@ -39,7 +39,12 @@ export async function connectWithToken(pasted: string) {
       limit: 1,
     });
   } catch (error) {
-    if (error instanceof ApiError) throw error;
+    if (error instanceof ApiError) {
+      if (error.code !== "unauthorized") throw error;
+      throw new Error("That token doesn't work. It may have been revoked.", {
+        cause: error,
+      });
+    }
     throw new Error(`Couldn't reach ${APP_URL}. Try again.`, { cause: error });
   }
   await connection.setValue({ status: "connected", token: token.data });
