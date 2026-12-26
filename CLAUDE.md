@@ -9,3 +9,7 @@
 - Development happens on Windows without Docker. Keep scripts cross-platform and
   use the hosted Supabase dev project, not the local stack.
 - Change the database only through files in `supabase/migrations`.
+- Never credit an AI tool in contributions. Commits use the repo owner's name and
+  email, as in the existing history, for both author and committer. Leave out
+  co-author, session and "Generated with" lines in commits, PR descriptions and
+  comments, and don't put a tool's name in new branch names.
