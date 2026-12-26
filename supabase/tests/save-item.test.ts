@@ -14,7 +14,8 @@ let a: TestUser;
 let b: TestUser;
 
 beforeAll(async () => {
-  [a, b] = await Promise.all([createTestUser(), createTestUser()]);
+  a = await createTestUser();
+  b = await createTestUser();
 });
 
 afterAll(async () => {
