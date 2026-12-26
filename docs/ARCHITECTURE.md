@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 4, saving and the list
+**Last updated:** PR 5, extension tokens
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                 |
-| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started | Sign-in, the items API, and a page that saves links and notes and lists them. Saves stay `queued`: nothing processes them yet.    |
-| `apps/extension`  | Starter | WXT Chrome extension that builds and shows a placeholder popup. Saves nothing and asks for no permissions.                        |
-| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                   |
-| `packages/core`   | Started | The URL canonicalizer.                                                                                                            |
-| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.    |
-| `eval`            | Empty   | Package only.                                                                                                                     |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests. |
+| Part              | State   | What is there now                                                                                                                                                              |
+| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them, extension tokens in Settings, and the Connect page. Saves stay `queued`: nothing processes them yet. |
+| `apps/extension`  | Started | Connects to an account with a token, from its options page. The popup is a placeholder: it can't save yet.                                                                     |
+| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                                                                |
+| `packages/core`   | Started | The URL canonicalizer.                                                                                                                                                         |
+| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.                                                 |
+| `eval`            | Empty   | Package only.                                                                                                                                                                  |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                              |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -100,9 +100,9 @@ Everything is in `supabase/migrations`. Change it only by adding a migration.
 security limits it to their rows. The secret key skips row-level security, so server
 code that uses it must filter by `user_id` itself.
 
-`pnpm test:db` creates two throwaway users and checks that neither can reach the
-other's data. It runs against whatever database `apps/web/.env.local` points to, and
-deletes the users afterwards.
+`pnpm test:db` creates two throwaway users and checks that neither can reach the other's
+data, in the database or through the API with a token. It runs against whatever database
+`apps/web/.env.local` points to, and deletes the users afterwards.
 
 ## Sign-in (built)
 
@@ -128,6 +128,47 @@ sequenceDiagram
   The hook has to be switched on per project, so development can stay open.
 - **Magic links** only work in the browser that asked for them.
 
+## Extension tokens (built)
+
+The extension can't use the browser session, so it signs in with a token of its own.
+
+```mermaid
+sequenceDiagram
+  participant E as Extension
+  participant P as Connect page
+  participant A as API
+  E->>P: Options: Connect opens /extension/connect
+  Note over P: Needs a signed-in session
+  P->>A: POST /api/tokens
+  A-->>P: The token, this one time
+  P->>E: Chrome message with the token
+  E-->>P: Stored
+  E->>A: Later requests, with Authorization: Bearer
+  A-->>E: 401 once the token is revoked
+```
+
+- **The token** is `sb_pat_` and 32 random bytes. The database keeps only its SHA-256 hash,
+  so it can be shown once and never again.
+- **Fallback:** a token made by hand in Settings can be pasted into the extension's options.
+- **Who can send one:** Chrome only lets the web app the extension was built for message it,
+  and the extension checks the sender again. The manifest's `key` fixes the extension's ID,
+  so the page knows where to send. `EXTENSION_ID` in `packages/shared` must match it.
+- **In the extension**, all of this is in `lib/connection.ts`. `getApi()` returns a client that
+  sends the token. After a 401 it marks the connection as refused, so the user is asked to
+  reconnect.
+- **On the server**, `resolveAuth` in `src/server/auth.ts` accepts a session or a token.
+  A route takes tokens only if it passes `{ tokens: true }` to `withAuth`. Any other route
+  answers 403, not 401, so the extension doesn't drop a token that still works.
+- **No row-level security here:** a request with a token uses the secret key, so each query
+  must filter by `user_id`. `tokens.db.test.ts` runs the real routes with one user's token
+  against another user's data. **Add every new route that takes tokens to it.**
+
+| Route              | Method | Does                                  | Takes a token |
+| ------------------ | ------ | ------------------------------------- | ------------- |
+| `/api/tokens`      | GET    | Lists the tokens that still work      | No            |
+| `/api/tokens`      | POST   | Creates one, and returns it this once | No            |
+| `/api/tokens/[id]` | DELETE | Revokes one, from the next request on | No            |
+
 ## Saving (built)
 
 `POST /api/items` takes a link, a note, or both.
@@ -140,17 +181,17 @@ sequenceDiagram
 3. For a page saved before, the new note, selection and tags are **added** to the earlier
    save. If there is new text to search, the save goes back to `queued`.
 
-| Route             | Method | Does                                                            |
-| ----------------- | ------ | --------------------------------------------------------------- |
-| `/api/items`      | GET    | Lists saves, newest first. Filters: source, status, tag, opened |
-| `/api/items`      | POST   | Saves. Answers 200 with `duplicate: true` for an earlier save   |
-| `/api/items/[id]` | GET    | One save, with its number of chunks                             |
-| `/api/items/[id]` | PATCH  | Changes the title, note or tags                                 |
-| `/api/items/[id]` | DELETE | Deletes the save and its chunks                                 |
+| Route             | Method | Does                                                            | Takes a token |
+| ----------------- | ------ | --------------------------------------------------------------- | ------------- |
+| `/api/items`      | GET    | Lists saves, newest first. Filters: source, status, tag, opened | Yes           |
+| `/api/items`      | POST   | Saves. Answers 200 with `duplicate: true` for an earlier save   | Yes           |
+| `/api/items/[id]` | GET    | One save, with its number of chunks                             | Yes           |
+| `/api/items/[id]` | PATCH  | Changes the title, note or tags                                 | No            |
+| `/api/items/[id]` | DELETE | Deletes the save and its chunks                                 | No            |
 
 Routes are thin: `src/server/api.ts` checks the user and the request, and
 `src/server/items.ts` holds the queries. Every query there filters by `user_id` itself,
-because extension tokens (PR 5) will skip row-level security.
+because extension tokens skip row-level security.
 
 **For the worker (PR 9):** a save can go back to `queued` while it is being processed.
 `replace_chunks` leaves it queued then, and the failure path must do the same. The content
@@ -183,6 +224,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | OpenAI `text-embedding-3-small`, 1536 dimensions                        | Good quality at low cost; sits behind an interface so it can be swapped                   |
 | Voyage for re-ranking                                                   | Its free allowance covers repeated eval runs                                              |
 | Extension signs in with a revocable token                               | Simpler than sharing a login session with an extension; only the hash is stored           |
+| An extension build talks to one web app address                         | A token can only ever be sent to the app that made it                                     |
 | Signing in runs on the server, with no Supabase client in the browser   | The session stays out of reach of page scripts                                            |
 | Only allow-listed emails can sign up in production                      | Strangers can't spend the API budget                                                      |
 | Saving a page again adds the new note or selection to the existing save | Nothing the user typed is lost                                                            |
@@ -192,11 +234,11 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 
 | PR  | Delivers                                                  | State     |
 | --- | --------------------------------------------------------- | --------- |
-| 1   | `v1-legacy` branch, repo layout, CI                       | In review |
+| 1   | `v1-legacy` branch, repo layout, CI                       | Merged    |
 | 2   | Supabase projects, first migration, data-isolation tests  | In review |
 | 3   | Sign-in and protected layout                              | In review |
 | 4   | URL canonicalizer, items API, list page, notes            | In review |
-| 5   | Extension tokens and Connect page                         | Planned   |
+| 5   | Extension tokens and Connect page                         | In review |
 | 6   | Extension popup, page capture, right-click menu, shortcut | Planned   |
 | 7   | Bookmark import                                           | Planned   |
 | 8   | Chunker and embeddings                                    | Planned   |
