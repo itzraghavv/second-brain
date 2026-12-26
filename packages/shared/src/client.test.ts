@@ -17,8 +17,18 @@ describe("ApiClient", () => {
     await client.listItems({ source: "x", tag: undefined, limit: 5 });
     expect(fetch).toHaveBeenCalledWith(
       "https://app.example/api/items?source=x&limit=5",
-      { method: "GET" },
+      { method: "GET", headers: {} },
     );
+  });
+
+  it("sends its token, if it has one", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const client = new ApiClient({ token: "sb_pat_1", fetch });
+    await client.deleteItem("1");
+    expect(fetch).toHaveBeenCalledWith("/api/items/1", {
+      method: "DELETE",
+      headers: { authorization: "Bearer sb_pat_1" },
+    });
   });
 
   it("throws the server's message", async () => {
