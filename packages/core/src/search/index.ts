@@ -7,15 +7,26 @@ import type {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { canonicalizeUrl } from "../canonical";
+import { embeddingText } from "../chunker";
 import type { Embedder } from "../embedder";
-import type { SearchConfig } from "./config";
+import { type Reranker, RerankError } from "../reranker";
+import type { MmrConfig, SearchConfig } from "./config";
+import { pickVaried } from "./mmr";
 import { findPassage } from "./passage";
-import { bestPerItem, rrfFuse, type Candidate, type Scored } from "./rank";
+import {
+  applyRerank,
+  bestPerItem,
+  type Candidate,
+  type Ranked,
+  rrfFuse,
+} from "./rank";
 
 export interface SearchDeps {
   /** May skip row-level security: every query here filters by user. */
   db: SupabaseClient<Database>;
   embedder: Embedder;
+  /** Only needed for a config that re-ranks. */
+  reranker?: Reranker | undefined;
 }
 
 export interface SearchOutput {
@@ -27,16 +38,24 @@ const ITEM_COLUMNS = "id, title, url, site, source, tags, saved_at";
 
 /**
  * Finds a user's saves. The web app and the eval both run this.
- * Throws an EmbeddingError if the query can't be embedded.
+ * Throws an EmbeddingError if the query can't be embedded, and a RerankError if the results
+ * can't be re-ranked.
  */
 export async function search(
-  { db, embedder }: SearchDeps,
+  { db, embedder, reranker }: SearchDeps,
   userId: string,
   query: string,
   filters: SearchFilters,
   config: SearchConfig,
 ): Promise<SearchOutput> {
-  const timings: SearchTimings = { embed: 0, retrieve: 0, load: 0, total: 0 };
+  const timings: SearchTimings = {
+    embed: 0,
+    retrieve: 0,
+    rerank: 0,
+    mmr: 0,
+    load: 0,
+    total: 0,
+  };
   const started = performance.now();
   async function timed<T>(stage: keyof SearchTimings, work: () => Promise<T>) {
     const start = performance.now();
@@ -65,10 +84,25 @@ export async function search(
   const candidates = await timed("retrieve", () =>
     retrieve(db, userId, query, vector, filters, config),
   );
-  const best = bestPerItem(rrfFuse(candidates, config.fusion)).slice(
-    0,
-    config.limit,
-  );
+
+  let ranked: Ranked[] = rrfFuse(candidates, config.fusion).map((chunk) => ({
+    ...chunk,
+    rerankScore: null,
+  }));
+  const { rerank, mmr } = config;
+  if (rerank) {
+    ranked = await timed("rerank", () =>
+      rerankBest(reranker, query, ranked, rerank.topN),
+    );
+  }
+
+  let best = bestPerItem(ranked);
+  if (mmr) {
+    best = await timed("mmr", () =>
+      varyBest(db, userId, best, mmr, config.limit),
+    );
+  }
+  best = best.slice(0, config.limit);
   return finish(
     await timed("load", () => loadResults(db, userId, query, best)),
   );
@@ -108,11 +142,64 @@ async function retrieve(
   }));
 }
 
+/** Puts the best chunks in the re-ranker's order. The others stay behind them. */
+async function rerankBest(
+  reranker: Reranker | undefined,
+  query: string,
+  ranked: Ranked[],
+  topN: number,
+): Promise<Ranked[]> {
+  if (!reranker) throw new RerankError("setup", "There is no re-ranker.");
+  const texts = ranked.slice(0, topN).map(embeddingText);
+  return applyRerank(ranked, await reranker.rerank(query, texts));
+}
+
+/** Moves a varied choice of the best saves to the front. */
+async function varyBest(
+  db: SearchDeps["db"],
+  userId: string,
+  best: Ranked[],
+  { topN, lambda }: MmrConfig,
+  count: number,
+): Promise<Ranked[]> {
+  // Only re-ranked saves if there are any, because the two kinds of score can't be compared.
+  const reranked = best.filter(({ rerankScore }) => rerankScore !== null);
+  const pool = (reranked.length > 0 ? reranked : best).slice(0, topN);
+  if (pool.length === 0) return best;
+
+  const { data, error } = await db
+    .from("items")
+    .select("id, embedding")
+    .eq("user_id", userId)
+    .in(
+      "id",
+      pool.map(({ itemId }) => itemId),
+    );
+  if (error) throw error;
+  const vectors = new Map(
+    data.map(({ id, embedding }) => [
+      id,
+      embedding ? (JSON.parse(embedding) as number[]) : null,
+    ]),
+  );
+
+  const picked = pickVaried(
+    pool.map((chunk) => ({
+      chunk,
+      relevance: chunk.rerankScore ?? chunk.score,
+      vector: vectors.get(chunk.itemId) ?? null,
+    })),
+    lambda,
+    count,
+  ).map(({ chunk }) => chunk);
+  return [...picked, ...best.filter((chunk) => !picked.includes(chunk))];
+}
+
 async function loadResults(
   db: SearchDeps["db"],
   userId: string,
   query: string,
-  best: Scored<Candidate>[],
+  best: Ranked[],
 ): Promise<SearchResult[]> {
   if (best.length === 0) return [];
   const { data, error } = await db
@@ -130,7 +217,7 @@ async function loadResults(
     const item = items.get(chunk.itemId);
     // Deleted a moment ago.
     if (!item) return [];
-    const { keywordRank, vectorRank, score } = chunk;
+    const { keywordRank, vectorRank, score, rerankScore } = chunk;
     return [
       {
         ...toResultItem(item),
@@ -140,7 +227,7 @@ async function loadResults(
           ...(keywordRank === null ? [] : (["keyword"] as const)),
           ...(vectorRank === null ? [] : (["vector"] as const)),
         ],
-        debug: { keywordRank, vectorRank, score },
+        debug: { keywordRank, vectorRank, score, rerankScore },
       },
     ];
   });

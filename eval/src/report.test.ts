@@ -1,10 +1,10 @@
 import { EmbeddingError } from "@sb/core";
 import { describe, expect, it, vi } from "vitest";
-import { patiently } from "./embeddings";
 import type { ConfigResult, Evaluation } from "./evaluate";
 import type { Query } from "./files";
 import { insertRun, report } from "./report";
 import { resolveLabels } from "./saves";
+import { patiently } from "./services";
 
 const queries: Query[] = [
   { id: "q001", query: "pooling", kind: "lookup" },
@@ -23,28 +23,30 @@ function result(name: string, ndcg: number[], total: number): ConfigResult {
       ndcg: value,
       similarity: value === 0 ? null : 0.5,
     })),
-    timings: [{ embed: 1, retrieve: 2, load: 3, total }],
+    timings: [{ embed: 1, retrieve: 2, rerank: 4, mmr: 5, load: 3, total }],
   };
 }
 
 const evaluation: Evaluation = {
-  model: "test-model",
+  embeddingModel: "test-model",
+  rerankModel: "test-reranker",
   items: 7,
   chunks: 9,
   configs: [
     result("keyword", [1, 0, 0.5], 10),
     result("hybrid", [0.5, 1, 0.5], 20),
   ],
+  sweeps: [result("k=20", [1, 1, 0.5], 0)],
   missing: [],
   skipped: [],
 };
 
 describe("report", () => {
-  const text = report(evaluation, "2026-01-02");
+  const text = report(evaluation, "2026-01-02", "keyword");
 
   it("has a row per config, compared with the first", () => {
     expect(text).toContain(
-      "## Eval run 2026-01-02 (3 queries · 7 items · 9 chunks · test-model)",
+      "## Eval run 2026-01-02 (3 queries · 7 items · 9 chunks · test-model · test-reranker)",
     );
     expect(text).toContain(
       "| keyword | 0.500 | 0.500 | 0.500 | 0.500 | 10 | 10 | - |",
@@ -52,6 +54,15 @@ describe("report", () => {
     expect(text).toContain(
       "| hybrid | 0.667 | 0.667 | 0.667 | 0.500 | 20 | 20 | 1/1/1 |",
     );
+  });
+
+  it("says which config scored best, and which one the app uses", () => {
+    expect(text).toContain("Highest nDCG@10: hybrid. The app uses: keyword.");
+  });
+
+  it("has the time of each stage, and the sweeps", () => {
+    expect(text).toContain("| hybrid | 1 | 2 | 4 | 5 | 3 |");
+    expect(text).toContain("| k=20 | 0.833 | 0.833 | 0.833 | 0.500 |");
   });
 
   it("splits nDCG by kind, without kinds that have no query", () => {

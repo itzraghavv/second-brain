@@ -13,11 +13,7 @@ export {
   embeddingText,
   type TranscriptLine,
 } from "./chunker";
-export {
-  type Embedder,
-  EmbeddingError,
-  type EmbeddingErrorKind,
-} from "./embedder";
+export { type Embedder, EmbeddingError } from "./embedder";
 export {
   type Grades,
   intraListSimilarity,
@@ -29,11 +25,15 @@ export {
   RELEVANT_GRADE,
 } from "./metrics";
 export { createOpenAIEmbedder } from "./openai-embedder";
+export { type Reranker, RerankError } from "./reranker";
 export { search, type SearchDeps, type SearchOutput } from "./search";
 export {
   DEFAULT_PRESET,
   PRESETS,
   type FusionConfig,
+  type MmrConfig,
   type SearchConfig,
 } from "./search/config";
 export { cacheEmbeddings } from "./search/embedding-cache";
+export { ServiceError, type ServiceErrorKind } from "./service-error";
+export { createVoyageReranker } from "./voyage-reranker";

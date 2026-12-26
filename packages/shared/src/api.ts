@@ -177,7 +177,13 @@ export const itemPageSchema = z.object({
 export type ItemPage = z.infer<typeof itemPageSchema>;
 
 /** The ways to search. `PRESETS` in `packages/core` says what each one does. */
-export const searchPresetSchema = z.enum(["keyword", "vector", "hybrid"]);
+export const searchPresetSchema = z.enum([
+  "keyword",
+  "vector",
+  "hybrid",
+  "hybrid_rerank",
+  "hybrid_rerank_mmr",
+]);
 export type SearchPreset = z.infer<typeof searchPresetSchema>;
 
 const searchTime = z.iso.datetime({ offset: true }).optional();
@@ -240,12 +246,16 @@ export const searchResultSchema = z.object({
   passage: passageSchema.nullable(),
   /** Which lists had this passage, or `url` if the search was the save's address. */
   matchedBy: z.array(z.enum(["keyword", "vector", "url"])),
-  /** The passage's place in each list, and its score after merging them. */
+  /**
+   * The passage's place in each list, its score after merging them, and the re-ranker's score.
+   * That one is null if the re-ranker didn't read the passage.
+   */
   debug: z
     .object({
       keywordRank: z.number().int().nullable(),
       vectorRank: z.number().int().nullable(),
       score: z.number(),
+      rerankScore: z.number().nullable(),
     })
     .nullable(),
 });
@@ -257,6 +267,10 @@ const searchTimingsSchema = z.object({
   embed: z.number(),
   /** Getting both lists from the database. */
   retrieve: z.number(),
+  /** Having the best chunks re-ranked. */
+  rerank: z.number(),
+  /** Picking varied results, which includes getting the saves' vectors. */
+  mmr: z.number(),
   /** Getting the saves behind the results. */
   load: z.number(),
   total: z.number(),

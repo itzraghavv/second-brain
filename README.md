@@ -137,9 +137,13 @@ There is no search page yet. While signed in, open
 `http://localhost:3000/api/search?q=your+search&debug=1` to see the results as JSON. Search by
 meaning needs `OPENAI_API_KEY`; without it, only exact words are found.
 
+Add `&preset=hybrid_rerank` to have [Voyage](https://dashboard.voyageai.com/organization/api-keys)
+re-rank the results, or `&preset=hybrid_rerank_mmr` to also vary them. Both need `RERANK_API_KEY`,
+and send the best passages of your saves to Voyage.
+
 ## Evaluation
 
-`pnpm eval` scores keyword, vector and hybrid search on labeled queries over real saves, and
+`pnpm eval` scores five ways of searching on labeled queries over real saves, and
 writes [eval/results.md](eval/results.md). There are no queries yet:
 [eval/README.md](eval/README.md) says how to write and label them.
 

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
-import { createOpenAIEmbedder } from "@sb/core";
+import { createOpenAIEmbedder, createVoyageReranker } from "@sb/core";
 import type { Database } from "@sb/shared";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { Stop } from "./stop";
@@ -43,4 +43,8 @@ async function onlyUser(db: Db): Promise<string> {
 
 export function openAI() {
   return createOpenAIEmbedder({ apiKey: env("OPENAI_API_KEY") });
+}
+
+export function voyage() {
+  return createVoyageReranker({ apiKey: env("RERANK_API_KEY") });
 }

@@ -21,16 +21,25 @@ export function insertRun(file: string, run: string): string {
   return file.slice(0, start) + block + file.slice(end + END.length);
 }
 
-/** The run as Markdown. The first config is the one that the others are compared with. */
-export function report(evaluation: Evaluation, date: string): string {
-  const { configs, items, chunks, model, missing, skipped } = evaluation;
+/**
+ * The run as Markdown. The first config is the one that the others are compared with.
+ * `inApp` is the name of the one the app uses.
+ */
+export function report(
+  evaluation: Evaluation,
+  date: string,
+  inApp: string,
+): string {
+  const { configs, sweeps, items, chunks, missing, skipped } = evaluation;
+  const { embeddingModel, rerankModel } = evaluation;
   const [baseline, ...others] = configs;
   if (!baseline) throw new RangeError("Nothing was compared.");
   const count = baseline.scores.length;
 
   const best = others.toSorted((a, b) => ndcg(b) - ndcg(a))[0];
+  const top = configs.toSorted((a, b) => ndcg(b) - ndcg(a))[0]!;
   return [
-    `## Eval run ${date} (${count} queries · ${items} items · ${chunks} chunks · ${model})`,
+    `## Eval run ${date} (${count} queries · ${items} items · ${chunks} chunks · ${embeddingModel} · ${rerankModel})`,
     table(
       [
         "Config",
@@ -53,18 +62,33 @@ export function report(evaluation: Evaluation, date: string): string {
         config === baseline ? "-" : compare(config, baseline).join("/"),
       ]),
     ),
+    `Highest nDCG@10: ${top.name}. The app uses: ${inApp}.`,
     "nDCG@10 by kind of query:",
     byKind(configs),
     "Time per stage, p50 in ms:",
     table(
-      ["Config", "Embed", "Retrieve", "Load"],
+      ["Config", "Embed", "Retrieve", "Rerank", "MMR", "Load"],
       configs.map((config) => [
         config.name,
         ms(50, config, "embed"),
         ms(50, config, "retrieve"),
+        ms(50, config, "rerank"),
+        ms(50, config, "mmr"),
         ms(50, config, "load"),
       ]),
     ),
+    sweeps.length > 0 && "Sweeps, which change one setting at a time:",
+    sweeps.length > 0 &&
+      table(
+        ["Setting", "Recall@10", "MRR@10", "nDCG@10", "ILS@10"],
+        sweeps.map((config) => [
+          config.name,
+          average(config, "recall"),
+          average(config, "reciprocalRank"),
+          average(config, "ndcg"),
+          average(config, "similarity"),
+        ]),
+      ),
     empty(configs),
     best && examples(best, baseline),
     missing.length > 0 &&

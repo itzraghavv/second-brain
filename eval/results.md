@@ -11,3 +11,7 @@ collection, so they say which setting suits it, not how search does in general.
 No run yet.
 
 <!-- run:end -->
+
+## What the app uses
+
+Not decided yet. The app uses `hybrid` until there is a run to choose by.

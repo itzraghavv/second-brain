@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestPerItem, type Candidate, rrfFuse } from "./rank";
+import { applyRerank, bestPerItem, type Candidate, rrfFuse } from "./rank";
 
 const fusion = { k: 60, keywordWeight: 1, vectorWeight: 1 };
 
@@ -66,5 +66,33 @@ describe("bestPerItem", () => {
       candidate("a2", 3, 3, "a"),
     ];
     expect(ids(bestPerItem(ranked))).toEqual(["a1", "b1"]);
+  });
+});
+
+describe("applyRerank", () => {
+  const ranked = ["a", "b", "c", "d"].map((id) => ({
+    ...candidate(id, 1, 1),
+    score: 0,
+    rerankScore: null,
+  }));
+
+  it("reorders the chunks that were read, and keeps the others behind them", () => {
+    const result = applyRerank(ranked, [0.1, 0.9]);
+    expect(ids(result)).toEqual(["b", "a", "c", "d"]);
+    expect(result.map(({ rerankScore }) => rerankScore)).toEqual([
+      0.9,
+      0.1,
+      null,
+      null,
+    ]);
+  });
+
+  it("keeps the earlier order for equal scores", () => {
+    expect(ids(applyRerank(ranked, [0.5, 0.5, 0.9]))).toEqual([
+      "c",
+      "a",
+      "b",
+      "d",
+    ]);
   });
 });

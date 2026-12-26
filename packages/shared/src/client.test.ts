@@ -28,7 +28,14 @@ describe("ApiClient", () => {
         preset: "hybrid",
         notice: null,
         results: [],
-        timings: { embed: 0, retrieve: 0, load: 0, total: 0 },
+        timings: {
+          embed: 0,
+          retrieve: 0,
+          rerank: 0,
+          mmr: 0,
+          load: 0,
+          total: 0,
+        },
       }),
     );
     await client.search({ q: "a & b", tags: ["x", "y"] });
