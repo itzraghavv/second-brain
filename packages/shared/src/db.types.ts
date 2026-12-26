@@ -103,6 +103,7 @@ export type Database = {
           author: string | null;
           canonical_url: string | null;
           captured_text: string | null;
+          claim_id: string | null;
           content_hash: string | null;
           content_text: string | null;
           created_at: string;
@@ -132,6 +133,7 @@ export type Database = {
           author?: string | null;
           canonical_url?: string | null;
           captured_text?: string | null;
+          claim_id?: string | null;
           content_hash?: string | null;
           content_text?: string | null;
           created_at?: string;
@@ -160,6 +162,7 @@ export type Database = {
           author?: string | null;
           canonical_url?: string | null;
           captured_text?: string | null;
+          claim_id?: string | null;
           content_hash?: string | null;
           content_text?: string | null;
           created_at?: string;
@@ -237,6 +240,7 @@ export type Database = {
           author: string | null;
           canonical_url: string | null;
           captured_text: string | null;
+          claim_id: string | null;
           content_hash: string | null;
           content_text: string | null;
           created_at: string;
@@ -305,8 +309,13 @@ export type Database = {
         }[];
       };
       replace_chunks: {
-        Args: { p_chunks: Json; p_item_id: string; p_model: string };
-        Returns: undefined;
+        Args: {
+          p_chunks: Json;
+          p_claim_id: string;
+          p_item_id: string;
+          p_model: string;
+        };
+        Returns: boolean;
       };
     };
     Enums: {
