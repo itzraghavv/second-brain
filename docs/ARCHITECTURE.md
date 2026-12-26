@@ -87,14 +87,20 @@ Everything is in `supabase/migrations`. Change it only by adding a migration.
 | `api_tokens`     | An extension token, stored as a hash | List, rename and revoke, never see hashes |
 | `allowed_emails` | An email that may create an account  | Nothing                                   |
 
-| Function                | Does                                                       | Who can run it          |
-| ----------------------- | ---------------------------------------------------------- | ----------------------- |
-| `save_item`             | Saves a page, or adds to the earlier save of the same page | Signed-in users, worker |
-| `claim_items`           | Leases due items to a worker, never the same one twice     | Worker only             |
-| `replace_chunks`        | Swaps an item's chunks and marks it ready, in one step     | Worker only             |
-| `hybrid_search`         | Returns keyword and vector matches with their ranks        | Signed-in users, worker |
-| `related_items`         | Returns the items closest to one item                      | Signed-in users, worker |
-| `require_allowed_email` | Refuses a sign-up unless the email is on the list          | Supabase Auth, tests    |
+| Function                | Does                                                                     | Who can run it          |
+| ----------------------- | ------------------------------------------------------------------------ | ----------------------- |
+| `save_item`             | Saves a page, or adds to the earlier save of the same page               | Signed-in users, worker |
+| `claim_items`           | Leases due items to a worker, each with a new `claim_id`                 | Worker only             |
+| `replace_chunks`        | Swaps an item's chunks and marks it ready, if the claim is still current | Worker only             |
+| `hybrid_search`         | Returns keyword and vector matches with their ranks                      | Signed-in users, worker |
+| `related_items`         | Returns the items closest to one item                                    | Signed-in users, worker |
+| `require_allowed_email` | Refuses a sign-up unless the email is on the list                        | Supabase Auth, tests    |
+
+**Claims.** Two workers never hold the same item at once, but an item can be claimed again
+when its lease runs out, so it may be processed more than once. Each claim gets its own
+`claim_id`, and only the latest one can finish the item: `replace_chunks` returns false and
+changes nothing for an older one. Anything else the worker writes to an item must check
+`claim_id` too.
 
 **Two ways in.** The publishable key acts as the signed-in user, and row-level
 security limits it to their rows. The secret key skips row-level security, so server
@@ -102,7 +108,9 @@ code that uses it must filter by `user_id` itself.
 
 `pnpm test:db` creates two throwaway users and checks that neither can reach the other's
 data, in the database or through the API with a token. It runs against whatever database
-`apps/web/.env.local` points to, and deletes the users afterwards.
+`apps/web/.env.local` points to, and deletes the users afterwards. Variables that are
+already set in the shell win over that file, so check where they point first. On a local
+database the tests also claim whatever is in the queue.
 
 ## Sign-in (built)
 
@@ -263,6 +271,8 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | Saving a page again adds the new note or selection to the existing save  | Nothing the user typed is lost                                                            |
 | The extension sends the page's own address, not its `rel=canonical` link | Pages that change without reloading can keep the previous page's link in place            |
 | v1 kept as the branch `v1-legacy`                                        | Full rewrite in the same repo without losing the old code                                 |
+| A random `claim_id` per claim, not the `attempts` count                  | Saving a page again resets `attempts`, so an old worker could match a newer claim         |
+| A revoked token can't be un-revoked, enforced by a trigger               | A signed-in user may edit their tokens, and revoking has to be final                      |
 
 ## PR map
 
