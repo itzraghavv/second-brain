@@ -7,6 +7,16 @@ import { itemStatusSchema, sourceTypeSchema } from "./item";
 /** Longest URL we store. Postgres can't index much longer ones. */
 export const MAX_URL_LENGTH = 2048;
 
+/** Longest texts a save can have, in characters. */
+export const MAX_LENGTH = {
+  title: 500,
+  note: 10_000,
+  selection: 50_000,
+  capturedText: 500_000,
+  tag: 50,
+} as const;
+export const MAX_TAGS = 20;
+
 /** Drops null characters and broken emoji halves, which Postgres refuses to store. */
 const textSchema = z
   .string()
@@ -21,8 +31,8 @@ const optionalText = (max: number) =>
 
 /** Lower case and without repeats, so a tag filter finds every match. */
 const tagsSchema = z
-  .array(textSchema.pipe(z.string().toLowerCase().min(1).max(50)))
-  .max(20)
+  .array(textSchema.pipe(z.string().toLowerCase().min(1).max(MAX_LENGTH.tag)))
+  .max(MAX_TAGS)
   .transform((tags) => [...new Set(tags)]);
 
 const webUrlSchema = z
@@ -36,10 +46,10 @@ const webUrlSchema = z
 export const saveItemSchema = z
   .object({
     url: webUrlSchema.optional(),
-    title: optionalText(500),
-    note: optionalText(10_000),
-    selection: optionalText(50_000),
-    capturedText: optionalText(500_000),
+    title: optionalText(MAX_LENGTH.title),
+    note: optionalText(MAX_LENGTH.note),
+    selection: optionalText(MAX_LENGTH.selection),
+    capturedText: optionalText(MAX_LENGTH.capturedText),
     tags: tagsSchema.default([]),
   })
   .refine((item) => item.url || item.note, {
@@ -51,8 +61,8 @@ export type SaveItem = z.output<typeof saveItemSchema>;
 /** `PATCH /api/items/[id]`. Leaves out what doesn't change; null clears a field. */
 export const updateItemSchema = z
   .object({
-    title: textSchema.pipe(z.string().min(1).max(500)).nullable(),
-    note: textSchema.pipe(z.string().min(1).max(10_000)).nullable(),
+    title: textSchema.pipe(z.string().min(1).max(MAX_LENGTH.title)).nullable(),
+    note: textSchema.pipe(z.string().min(1).max(MAX_LENGTH.note)).nullable(),
     tags: tagsSchema,
   })
   .partial()
