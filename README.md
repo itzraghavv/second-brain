@@ -3,7 +3,7 @@
 Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
-links and notes, save pages from the Chrome extension, import your bookmarks, see them
+links and notes, save pages and X posts from the Chrome extension, import your bookmarks, see them
 processed for search, and see which saves are related. Search has an API but no page yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
@@ -36,6 +36,9 @@ own Chrome instead:
 
 Save from the icon, the right-click menu, or with Alt+Shift+S. If the shortcut does
 nothing, another extension may already use it: set one at `chrome://extensions/shortcuts`.
+
+On X, right-click a post and choose **Save this post**, or point at it and press Alt+Shift+S.
+After updating the extension, reload it at `chrome://extensions`.
 
 ## Import bookmarks
 

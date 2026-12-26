@@ -6,6 +6,7 @@ export interface Capture {
   title: string;
   text: string;
   selection: string;
+  author?: string;
 }
 
 /** Reads the title, the article text and the selected text. Doesn't change the page. */
