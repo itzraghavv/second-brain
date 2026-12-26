@@ -335,6 +335,20 @@ export type Database = {
           vec_rank: number;
         }[];
       };
+      list_tags: {
+        Args: { p_limit?: number; p_user_id: string };
+        Returns: {
+          saves: number;
+          tag: string;
+        }[];
+      };
+      open_item: {
+        Args: { p_item_id: string; p_search_id?: string; p_user_id: string };
+        Returns: {
+          source: Database["public"]["Enums"]["source_type"];
+          url: string;
+        }[];
+      };
       related_items: {
         Args: { p_item_id: string; p_limit?: number };
         Returns: {

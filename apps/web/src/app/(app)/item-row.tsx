@@ -1,5 +1,6 @@
 import { type Item, itemName } from "@sb/shared";
 import Link from "next/link";
+import { openHref } from "@/lib/open-href";
 import { DeleteButton } from "./delete-button";
 import { ItemContents } from "./item-contents";
 import { RetryButton } from "./retry-button";
@@ -14,7 +15,7 @@ export function ItemRow({ item }: { item: Item }) {
         <h3 className="line-clamp-3 font-medium wrap-anywhere">
           {item.url ? (
             <a
-              href={item.url}
+              href={openHref(item.id)}
               target="_blank"
               rel="noreferrer"
               className="underline-offset-4 hover:underline"

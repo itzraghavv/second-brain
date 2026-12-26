@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 12, hybrid search
+**Last updated:** PR 13, search page and palette
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                                                                                                                                                                                                                      |
-| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and the search API (no search page yet). |
-| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                                      |
-| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                    |
-| `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter and the search pipeline.                                                                                                                                                                                                                                              |
-| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                          |
-| `eval`            | Empty   | Package only.                                                                                                                                                                                                                                                                                                                          |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                                      |
+| Part              | State   | What is there now                                                                                                                                                                                                                                                                                                                     |
+| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
+| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                                     |
+| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                   |
+| `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter and the search pipeline.                                                                                                                                                                                                                                             |
+| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                         |
+| `eval`            | Empty   | Package only.                                                                                                                                                                                                                                                                                                                         |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                                     |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -99,6 +99,8 @@ Everything is in `supabase/migrations`. Change it only by adding a migration.
 | `wake_worker`           | Calls the worker route if there is work                                                         | The schedule            |
 | `replace_chunks`        | Swaps an item's chunks and marks it ready. `finish_item` runs it                                | Worker only             |
 | `hybrid_search`         | Returns keyword and vector matches with their ranks                                             | Signed-in users, worker |
+| `open_item`             | Counts an opening of a save, and notes the click on the search that led to it                   | Signed-in users, worker |
+| `list_tags`             | Returns a user's tags, most used first                                                          | Signed-in users, worker |
 | `related_items`         | Returns the items closest to one item                                                           | Signed-in users, worker |
 | `require_allowed_email` | Refuses a sign-up unless the email is on the list                                               | Supabase Auth, tests    |
 
@@ -349,7 +351,7 @@ flowchart LR
 - **Which captions:** the language that is spoken, and captions written by people before
   automatic ones.
 - **Times:** `chunks.metadata.t_start` is the second a chunk begins, and `hybrid_search` returns
-  it as `chunk_metadata`. Search results (PRs 12, 13) link to it with `&t=<seconds>s`.
+  it as `chunk_metadata`. Search results link to it with `&t=<seconds>s`.
 - **Stored text:** `content_text` holds the description, then `# Transcript` and one line per
   caption, such as `[75] and then we`. So a later attempt doesn't ask YouTube again.
 - **Text from the browser** isn't used, unless nothing else can be read: on a video's page it is
@@ -482,6 +484,49 @@ flowchart LR
   it gets too slow, `hybrid_search` needs rewriting so that Postgres plans without unused filters.
 - **Videos** open at the matching moment if the chunk has `metadata.t_start`.
 
+### Search page and palette
+
+Two ways to search, both through `GET /api/search`:
+
+- **`/search`** searches on Enter and after each filter change. Its address holds the whole
+  search, so it can be bookmarked and gone back to. `lib/search-query.ts` reads and writes it.
+- **The palette** opens on any page with Ctrl+K (⌘K on a Mac) or the button in the header. It
+  searches after a 300 ms pause in the typing. Its last line opens the same search on the page.
+
+| File                           | Does                                                              |
+| ------------------------------ | ----------------------------------------------------------------- |
+| `app/(app)/search-palette.tsx` | The palette, its shortcut and its keyboard control                |
+| `app/(app)/search/`            | The page: `search-view`, `filters`, `result` and `debug`          |
+| `app/(app)/use-search.ts`      | Asks the API, and drops answers that a newer search has overtaken |
+| `app/(app)/result-parts.tsx`   | The link and the marked passage, used by both                     |
+| `lib/search-query.ts`          | Turns the page's address into a search and back                   |
+
+- **Days** in the filter are the reader's own. That is why the browser runs the search and not
+  the server, which doesn't know the time zone. `to` includes the whole last day.
+- **Labels on a result:** "Words" is the keyword list, "Meaning" the vector list, and "Address"
+  a search for the page's address.
+- **`/search?...&debug=1`** shows the preset, the time of each stage, and each result's rank in
+  both lists (`kw #3 · vec #12 · fused 0.0301`).
+
+### Opening a save
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant O as /o/[id]
+  participant D as Postgres
+  B->>O: Click, with the search (s) and the moment of a video (t)
+  O->>D: open_item
+  Note over D: open_count and last_opened_at on the save,<br/>clicked_item_id and clicked_rank on the search
+  O-->>B: Redirect to the page, or to /items/[id] for a note
+```
+
+- Links to saves in the web app go through `/o/[id]`; `openHref` makes them. The "Opened" filter
+  depends on it. Opening a related save from the extension's popup goes straight to the page and
+  isn't counted.
+- The rank comes from the logged results, not from the link. If several results of one search
+  are clicked, the last one counts.
+
 ## Where code goes
 
 | Folder            | Holds                                            | May import           |
@@ -521,6 +566,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | The extension sends the page's own address, not its `rel=canonical` link    | Pages that change without reloading can keep the previous page's link in place                   |
 | Importing a page that was saved before changes nothing                      | An import can be repeated, or continued after an error                                           |
 | Bookmark folders become tags, except the browser's own top folders          | It is the only sorting the user did, and the tag filter can use it                               |
+| Opening a save goes through our own address                                 | Counts every opening, also in a new tab, without depending on a script in the page               |
 | Search falls back to words only if the query can't be embedded              | A weaker search beats an error                                                                   |
 | v1 kept as the branch `v1-legacy`                                           | Full rewrite in the same repo without losing the old code                                        |
 | A random `claim_id` per claim, not the `attempts` count                     | Saving a page again resets `attempts`, so an old worker could match a newer claim                |
@@ -542,7 +588,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 10  | X post capture                                            | Planned   |
 | 11  | YouTube extraction                                        | In review |
 | 12  | Hybrid search pipeline and API                            | In review |
-| 13  | Search page, ⌘K palette, filters, debug panel             | Planned   |
+| 13  | Search page, ⌘K palette, filters, debug panel             | In review |
 | 14  | Eval metrics, labeling tools, 50 queries                  | Planned   |
 | 15  | Re-ranking, MMR, production preset                        | Planned   |
 | 16  | Related saves                                             | In review |

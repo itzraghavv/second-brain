@@ -1,5 +1,5 @@
 import "server-only";
-import { canonicalizeUrl, detectSource } from "@sb/core";
+import { canonicalizeUrl, detectSource, videoMomentUrl } from "@sb/core";
 import {
   MAX_URL_LENGTH,
   type Item,
@@ -204,6 +204,35 @@ export async function retryItem(auth: Auth, id: string): Promise<Item> {
     .maybeSingle();
   if (error) throw error;
   return data ? toItem(data) : getItem(auth, id);
+}
+
+/**
+ * Counts an opening of a save, and notes it on the search that led there. Returns where to
+ * go, null for a note, or undefined if there is no such save.
+ */
+export async function openItem(
+  { db, userId }: Auth,
+  id: string,
+  { searchId, moment }: { searchId?: string; moment?: number } = {},
+): Promise<string | null | undefined> {
+  const { data, error } = await db.rpc("open_item", {
+    p_user_id: userId,
+    p_item_id: id,
+    p_search_id: searchId,
+  });
+  if (error) throw error;
+  const item = data[0];
+  if (!item) return undefined;
+  return item.url && item.source === "youtube" && moment
+    ? videoMomentUrl(item.url, moment)
+    : item.url;
+}
+
+/** The user's tags, most used first. */
+export async function listTags({ db, userId }: Auth): Promise<string[]> {
+  const { data, error } = await db.rpc("list_tags", { p_user_id: userId });
+  if (error) throw error;
+  return data.map(({ tag }) => tag);
 }
 
 /** How many saves are in each state. */

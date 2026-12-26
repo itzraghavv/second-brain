@@ -19,7 +19,12 @@ export {
   type EmbeddingErrorKind,
 } from "./embedder";
 export { createOpenAIEmbedder } from "./openai-embedder";
-export { search, type SearchDeps, type SearchOutput } from "./search";
+export {
+  search,
+  type SearchDeps,
+  type SearchOutput,
+  videoMomentUrl,
+} from "./search";
 export {
   DEFAULT_PRESET,
   PRESETS,

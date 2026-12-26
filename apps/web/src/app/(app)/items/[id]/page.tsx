@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { LocalDate } from "@/components/local-date";
+import { openHref } from "@/lib/open-href";
 import { parseId, RequestError } from "@/server/api";
 import { type Auth, requireAuth } from "@/server/auth";
 import { getItem, getRelatedItems } from "@/server/items";
@@ -35,7 +36,7 @@ async function Details({ params }: Pick<PageProps<"/items/[id]">, "params">) {
         <h1 className="text-2xl font-semibold tracking-tight wrap-anywhere">
           {item.url ? (
             <a
-              href={item.url}
+              href={openHref(item.id)}
               target="_blank"
               rel="noreferrer"
               className="underline-offset-4 hover:underline"

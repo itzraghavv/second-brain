@@ -4,7 +4,7 @@ Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
 links and notes, save pages from the Chrome extension, import your bookmarks, see them
-processed for search, and see which saves are related. Search has an API but no page yet.
+processed for search, search them by describing what you remember, and see which are related.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the
@@ -130,9 +130,12 @@ button.
 
 ## Search
 
-There is no search page yet. While signed in, open
-`http://localhost:3000/api/search?q=your+search&debug=1` to see the results as JSON. Search by
-meaning needs `OPENAI_API_KEY`; without it, only exact words are found.
+Press Ctrl+K (⌘K on a Mac) on any page, or open `/search` to filter by source, tag, date and
+whether you opened a save before. Search by meaning needs `OPENAI_API_KEY`; without it, only
+exact words are found.
+
+Add `&debug=1` to the address of a search to see where each result ranked in the keyword and
+the vector list, and how long each stage took.
 
 ## Checks
 
