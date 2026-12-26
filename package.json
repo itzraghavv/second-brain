@@ -12,14 +12,21 @@
     "dev:extension": "pnpm --filter extension dev",
     "build": "pnpm -r build",
     "lint": "eslint .",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "tsc -p supabase/tests && pnpm -r typecheck",
     "test": "vitest run",
+    "test:db": "vitest run --config vitest.db.config.ts",
+    "db:push": "supabase db push --remote",
+    "db:types": "supabase gen types --remote --schema public > packages/shared/src/db.types.ts && prettier --write packages/shared/src/db.types.ts",
     "format": "prettier --write ."
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@sb/shared": "workspace:*",
+    "@supabase/supabase-js": "2.121.0",
+    "@types/node": "^22.20.8",
     "eslint": "^10.17.0",
     "prettier": "^3.10.3",
+    "supabase": "3.8.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"
