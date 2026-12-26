@@ -6,6 +6,7 @@ import { clearBadge } from "../../lib/badge";
 import { connection, openConnectPage } from "../../lib/connection";
 import { readPage, type Page } from "../../lib/page";
 import { alreadySaved } from "../../lib/save";
+import { RelatedSaves } from "./RelatedSaves.tsx";
 import { SaveForm } from "./SaveForm.tsx";
 
 type View =
@@ -92,8 +93,13 @@ function Saved({ result, added }: { result: SaveItemResult; added: boolean }) {
           <p className="muted">What you added is on that save now.</p>
         )}
       </div>
-      <a href={APP_URL} target="_blank" rel="noreferrer">
-        See your saves
+      <RelatedSaves item={result.item} />
+      <a
+        href={`${APP_URL}/items/${result.item.id}`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        See this save
       </a>
     </>
   );
