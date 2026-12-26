@@ -9,6 +9,22 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      allowed_emails: {
+        Row: {
+          created_at: string;
+          email: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          email: string;
+        };
+        Update: {
+          created_at?: string;
+          email?: string;
+        };
+        Relationships: [];
+      };
       api_tokens: {
         Row: {
           created_at: string;
@@ -308,6 +324,7 @@ export type Database = {
         Args: { p_chunks: Json; p_item_id: string; p_model: string };
         Returns: undefined;
       };
+      require_allowed_email: { Args: { event: Json }; Returns: Json };
     };
     Enums: {
       item_status: "queued" | "processing" | "ready" | "failed";

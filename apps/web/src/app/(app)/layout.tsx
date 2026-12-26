@@ -1,0 +1,40 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { signOut } from "@/app/auth/actions";
+import { SubmitButton } from "@/components/submit-button";
+import { requireUser } from "@/server/auth";
+
+/** Everything in this folder is for signed-in users. Each page still checks the user. */
+export default function AppLayout({ children }: LayoutProps<"/">) {
+  return (
+    <>
+      <header className="border-line border-b">
+        <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-4 px-4">
+          <Link href="/" className="font-semibold tracking-tight">
+            Second Brain
+          </Link>
+          <Suspense>
+            <Account />
+          </Suspense>
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
+        {children}
+      </main>
+    </>
+  );
+}
+
+async function Account() {
+  const user = await requireUser();
+  return (
+    <div className="flex min-w-0 items-center gap-3 text-sm">
+      <span className="text-muted truncate">{user.email}</span>
+      <form action={signOut}>
+        <SubmitButton variant="quiet" pendingLabel="Signing out…">
+          Sign out
+        </SubmitButton>
+      </form>
+    </div>
+  );
+}
