@@ -98,7 +98,7 @@ function requireText(text: string): string {
 }
 
 /** Drops what Postgres refuses to store, and the end of very long texts. */
-function cleanText(text: string): string {
+export function cleanText(text: string): string {
   return text
     .replaceAll("\0", "")
     .slice(0, MAX_LENGTH.capturedText)
@@ -106,7 +106,7 @@ function cleanText(text: string): string {
     .trim();
 }
 
-function cleanLine(text: string | null | undefined): string | null {
+export function cleanLine(text: string | null | undefined): string | null {
   const line = cleanText((text ?? "").replace(/\s+/g, " "));
   return line.slice(0, MAX_LENGTH.title).toWellFormed().trim() || null;
 }

@@ -134,6 +134,129 @@ describe("a save that works", () => {
   });
 });
 
+describe("a saved video", () => {
+  const ID = "dQw4w9WgXcQ";
+  const url = `https://youtube.com/watch?v=${ID}`;
+  const lines = Array.from({ length: 200 }, (_, i) => ({
+    tStartMs: i * 5000,
+    segs: [{ utf8: `line ${i} is about connection pooling` }],
+  }));
+
+  /** `captions` is the body of the answer, or an error. */
+  const youTube = (captions: string | Error): WorkerDeps => ({
+    ...deps,
+    fetchPage: async (address) => {
+      const isPlayer = address.includes("/player");
+      if (!isPlayer && captions instanceof Error) throw captions;
+      const player = {
+        playabilityStatus: { status: "OK" },
+        videoDetails: {
+          videoId: ID,
+          title: "Pooling",
+          author: "Ada",
+          shortDescription: "About pools.",
+        },
+        captions: {
+          playerCaptionsTracklistRenderer: {
+            captionTracks: [
+              { baseUrl: "/api/timedtext?v=1", languageCode: "en" },
+            ],
+          },
+        },
+      };
+      return {
+        url: address,
+        kind: "json",
+        body: isPlayer ? JSON.stringify(player) : String(captions),
+      };
+    },
+  });
+  const addVideo = async () => {
+    await admin.from("items").delete().eq("user_id", user.id);
+    // What the browser finds on a video's page isn't used.
+    return add({
+      url,
+      canonical_url: url,
+      source: "youtube",
+      captured_text: "Comments. ".repeat(50),
+    });
+  };
+  const requeue = (id: string, changes = {}) =>
+    admin
+      .from("items")
+      .update({
+        status: "queued",
+        next_attempt_at: new Date(0).toISOString(),
+        ...changes,
+      })
+      .eq("id", id);
+
+  it("is searchable by its transcript, with the time of each chunk", async () => {
+    const { id } = await addVideo();
+    const using = youTube(JSON.stringify({ events: lines }));
+    expect(await run(id, using)).toEqual({ outcome: "ready" });
+    expect(await get(id)).toMatchObject({
+      title: "Pooling",
+      author: "Ada",
+      site: "YouTube",
+      error: null,
+    });
+
+    const [about, ...spoken] = await chunksOf(id);
+    expect(about).toMatchObject({ text: "About pools.", metadata: {} });
+    expect(spoken.length).toBeGreaterThan(2);
+    for (const { text, metadata } of spoken) {
+      const first = Number(/^line (\d+) /.exec(text)?.[1]);
+      expect(metadata).toEqual({ t_start: first * 5 });
+    }
+
+    const found = must(
+      await admin.rpc("hybrid_search", {
+        p_user_id: user.id,
+        p_query: '"line 150"',
+        p_query_embedding: JSON.stringify(Array(1536).fill(0.1)),
+        p_use_vector: false,
+      }),
+    );
+    expect(found[0]?.chunk_text).toContain("line 150 ");
+    expect(found[0]?.chunk_metadata).toHaveProperty("t_start");
+
+    // Without asking YouTube again, a new note changes nothing else.
+    await requeue(id, { note: "Mine" });
+    expect(await run(id, youTube(new Error("Not asked.")))).toEqual({
+      outcome: "ready",
+    });
+    const again = await chunksOf(id);
+    const essence = (rows: typeof again) =>
+      rows.map(({ text, metadata }) => ({ text, metadata }));
+    expect(again[0]?.text).toBe("Mine");
+    expect(essence(again.slice(1))).toEqual(essence([about!, ...spoken]));
+  });
+
+  it("is searchable by its title and description without one", async () => {
+    const { id } = await addVideo();
+    expect(await run(id, youTube(""))).toEqual({ outcome: "ready" });
+    expect(await get(id)).toMatchObject({
+      status: "ready",
+      error: expect.stringContaining("transcript"),
+    });
+    expect(await chunksOf(id)).toMatchObject([
+      { text: "About pools.", context: "Pooling | YouTube" },
+    ]);
+  });
+
+  it("tries a busy YouTube 3 times before going without", async () => {
+    const { id } = await addVideo();
+    const busy = youTube(new TemporaryError("Busy."));
+    expect(await run(id, busy)).toEqual({ outcome: "retry" });
+    await requeue(id);
+    expect(await run(id, busy)).toEqual({ outcome: "retry" });
+    await requeue(id);
+    expect(await run(id, busy)).toEqual({ outcome: "ready" });
+    expect(await chunksOf(id)).toHaveLength(1);
+  });
+});
+
 describe("a save that fails", () => {
   const failing = (error: Error): WorkerDeps => ({
     ...deps,

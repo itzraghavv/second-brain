@@ -60,7 +60,7 @@ function bareHost(url: URL): string {
 }
 
 /** The video's ID, or null for channels, playlists and other sites. */
-function youTubeVideoId(url: URL): string | null {
+export function youTubeVideoId(url: URL): string | null {
   const host = bareHost(url).replace(/^(m|music)\./, "");
   const [first, second] = url.pathname.split("/").filter(Boolean);
 
