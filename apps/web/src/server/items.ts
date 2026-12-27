@@ -1,0 +1,187 @@
+import "server-only";
+import { canonicalizeUrl, detectSource } from "@sb/core";
+import {
+  MAX_URL_LENGTH,
+  type Item,
+  type ItemDetail,
+  type ItemPage,
+  type ListItems,
+  type SaveItem,
+  type SaveItemResult,
+  type UpdateItem,
+} from "@sb/shared";
+import { RequestError } from "./api";
+import type { Auth } from "./auth";
+import { decodeCursor, encodeCursor } from "./cursor";
+
+// Every query filters by user_id, even though row-level security does so too: requests
+// with an extension token (PR 5) use a client that skips row-level security.
+
+const ITEM_COLUMNS =
+  "id, source, status, url, title, author, site, note, selection_text, tags, error, saved_at, last_opened_at";
+
+const CHECK_VIOLATION = "23514";
+
+export async function saveItem(
+  { db, userId }: Auth,
+  input: SaveItem,
+): Promise<SaveItemResult> {
+  const canonicalUrl = input.url ? canonicalizeUrl(input.url) : null;
+  if (canonicalUrl && canonicalUrl.length > MAX_URL_LENGTH) {
+    throw new RequestError(
+      "bad_request",
+      "That web address is too long to save.",
+    );
+  }
+
+  const { data, error } = await db
+    .rpc("save_item", {
+      p_user_id: userId,
+      p_source: input.url ? detectSource(input.url) : "note",
+      p_url: input.url,
+      p_canonical_url: canonicalUrl ?? undefined,
+      p_title: input.title,
+      p_captured_text: input.capturedText,
+      p_selection: input.selection,
+      p_note: input.note,
+      p_tags: input.tags,
+    })
+    .single();
+  if (error) throw error;
+
+  return {
+    item: await getListedItem({ db, userId }, data.item_id),
+    duplicate: data.duplicate,
+  };
+}
+
+export async function listItems(
+  { db, userId }: Auth,
+  { source, status, tag, opened, cursor, limit }: ListItems,
+): Promise<ItemPage> {
+  let query = db.from("items").select(ITEM_COLUMNS).eq("user_id", userId);
+
+  if (source) query = query.eq("source", source);
+  if (status) query = query.eq("status", status);
+  if (tag) query = query.contains("tags", [tag]);
+  if (opened === true) query = query.not("last_opened_at", "is", null);
+  if (opened === false) query = query.is("last_opened_at", null);
+  if (cursor) {
+    const after = decodeCursor(cursor);
+    if (!after) throw new RequestError("bad_request", "Unknown page.");
+    query = query.or(
+      `saved_at.lt."${after.savedAt}",and(saved_at.eq."${after.savedAt}",id.lt.${after.id})`,
+    );
+  }
+
+  // One more than asked for, to learn whether there is a next page.
+  const { data, error } = await query
+    .order("saved_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit + 1);
+  if (error) throw error;
+
+  const items = data.slice(0, limit).map(toItem);
+  const last = items.at(-1);
+  return {
+    items,
+    nextCursor: data.length > limit && last ? encodeCursor(last) : null,
+  };
+}
+
+export async function getItem(
+  { db, userId }: Auth,
+  id: string,
+): Promise<ItemDetail> {
+  const { data, error } = await db
+    .from("items")
+    .select(`${ITEM_COLUMNS}, chunks(count)`)
+    .eq("user_id", userId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw notFound();
+  return { ...toItem(data), chunkCount: data.chunks[0]?.count ?? 0 };
+}
+
+export async function updateItem(
+  { db, userId }: Auth,
+  id: string,
+  changes: UpdateItem,
+): Promise<Item> {
+  // The title and note are searchable, so changing them means processing the save again.
+  const isNewText = changes.title !== undefined || changes.note !== undefined;
+
+  const { data, error } = await db
+    .from("items")
+    .update({
+      ...changes,
+      ...(isNewText && {
+        status: "queued" as const,
+        attempts: 0,
+        next_attempt_at: new Date().toISOString(),
+        locked_until: null,
+        error: null,
+      }),
+    })
+    .eq("user_id", userId)
+    .eq("id", id)
+    .select(ITEM_COLUMNS)
+    .maybeSingle();
+  if (error?.code === CHECK_VIOLATION) {
+    throw new RequestError("bad_request", "A note can't be empty.");
+  }
+  if (error) throw error;
+  if (!data) throw notFound();
+  return toItem(data);
+}
+
+export async function deleteItem({ db, userId }: Auth, id: string) {
+  const { data, error } = await db
+    .from("items")
+    .delete()
+    .eq("user_id", userId)
+    .eq("id", id)
+    .select("id");
+  if (error) throw error;
+  if (data.length === 0) throw notFound();
+}
+
+async function getListedItem({ db, userId }: Auth, id: string): Promise<Item> {
+  const { data, error } = await db
+    .from("items")
+    .select(ITEM_COLUMNS)
+    .eq("user_id", userId)
+    .eq("id", id)
+    .single();
+  if (error) throw error;
+  return toItem(data);
+}
+
+function notFound() {
+  return new RequestError("not_found", "That save doesn't exist.");
+}
+
+type ItemRow = Omit<Item, "selection" | "savedAt" | "lastOpenedAt"> & {
+  selection_text: string | null;
+  saved_at: string;
+  last_opened_at: string | null;
+};
+
+function toItem(row: ItemRow): Item {
+  return {
+    id: row.id,
+    source: row.source,
+    status: row.status,
+    url: row.url,
+    title: row.title,
+    author: row.author,
+    site: row.site,
+    note: row.note,
+    selection: row.selection_text,
+    tags: row.tags,
+    error: row.error,
+    savedAt: row.saved_at,
+    lastOpenedAt: row.last_opened_at,
+  };
+}

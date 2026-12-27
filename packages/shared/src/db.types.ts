@@ -249,6 +249,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      append_paragraph: {
+        Args: { p_addition: string; p_text: string };
+        Returns: string;
+      };
       claim_items: {
         Args: { p_limit?: number; p_lock_seconds?: number };
         Returns: {
@@ -334,6 +338,23 @@ export type Database = {
         Returns: boolean;
       };
       require_allowed_email: { Args: { event: Json }; Returns: Json };
+      save_item: {
+        Args: {
+          p_canonical_url?: string;
+          p_captured_text?: string;
+          p_note?: string;
+          p_selection?: string;
+          p_source: Database["public"]["Enums"]["source_type"];
+          p_tags?: string[];
+          p_title?: string;
+          p_url?: string;
+          p_user_id: string;
+        };
+        Returns: {
+          duplicate: boolean;
+          item_id: string;
+        }[];
+      };
     };
     Enums: {
       item_status: "queued" | "processing" | "ready" | "failed";

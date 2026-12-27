@@ -1,0 +1,127 @@
+import { z } from "zod";
+import { itemStatusSchema, sourceTypeSchema } from "./item";
+
+// Requests and responses of the web API. The server checks requests with these, and
+// ApiClient checks responses.
+
+/** Longest URL we store. Postgres can't index much longer ones. */
+export const MAX_URL_LENGTH = 2048;
+
+/** Drops null characters and broken emoji halves, which Postgres refuses to store. */
+const textSchema = z
+  .string()
+  .transform((text) => text.replaceAll("\0", "").toWellFormed().trim());
+
+/** Trims, and treats an empty text as not given. */
+const optionalText = (max: number) =>
+  textSchema
+    .pipe(z.string().max(max))
+    .transform((text) => text || undefined)
+    .optional();
+
+/** Lower case and without repeats, so a tag filter finds every match. */
+const tagsSchema = z
+  .array(textSchema.pipe(z.string().toLowerCase().min(1).max(50)))
+  .max(20)
+  .transform((tags) => [...new Set(tags)]);
+
+const webUrlSchema = z
+  .url({
+    protocol: /^https?$/,
+    error: "Enter a full web address, such as https://example.com.",
+  })
+  .max(MAX_URL_LENGTH, "That web address is too long to save.");
+
+/** `POST /api/items`. A URL makes a link; a note without one is saved as a note. */
+export const saveItemSchema = z
+  .object({
+    url: webUrlSchema.optional(),
+    title: optionalText(500),
+    note: optionalText(10_000),
+    selection: optionalText(50_000),
+    capturedText: optionalText(500_000),
+    tags: tagsSchema.default([]),
+  })
+  .refine((item) => item.url || item.note, {
+    error: "Add a link or a note.",
+  });
+export type SaveItemInput = z.input<typeof saveItemSchema>;
+export type SaveItem = z.output<typeof saveItemSchema>;
+
+/** `PATCH /api/items/[id]`. Leaves out what doesn't change; null clears a field. */
+export const updateItemSchema = z
+  .object({
+    title: textSchema.pipe(z.string().min(1).max(500)).nullable(),
+    note: textSchema.pipe(z.string().min(1).max(10_000)).nullable(),
+    tags: tagsSchema,
+  })
+  .partial()
+  .refine((changes) => Object.keys(changes).length > 0, {
+    error: "Nothing to change.",
+  });
+export type UpdateItemInput = z.input<typeof updateItemSchema>;
+export type UpdateItem = z.output<typeof updateItemSchema>;
+
+/** The query string of `GET /api/items`. */
+export const listItemsSchema = z.object({
+  source: sourceTypeSchema.optional(),
+  status: itemStatusSchema.optional(),
+  tag: z.string().trim().toLowerCase().min(1).optional(),
+  opened: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type ListItemsInput = z.input<typeof listItemsSchema>;
+export type ListItems = z.output<typeof listItemsSchema>;
+
+export const itemSchema = z.object({
+  id: z.uuid(),
+  source: sourceTypeSchema,
+  status: itemStatusSchema,
+  url: z.string().nullable(),
+  title: z.string().nullable(),
+  author: z.string().nullable(),
+  site: z.string().nullable(),
+  note: z.string().nullable(),
+  selection: z.string().nullable(),
+  tags: z.array(z.string()),
+  error: z.string().nullable(),
+  savedAt: z.string(),
+  lastOpenedAt: z.string().nullable(),
+});
+export type Item = z.infer<typeof itemSchema>;
+
+export const itemDetailSchema = itemSchema.extend({
+  chunkCount: z.number().int(),
+});
+export type ItemDetail = z.infer<typeof itemDetailSchema>;
+
+export const saveItemResultSchema = z.object({
+  item: itemSchema,
+  /** True if the page was saved before. `item` is that earlier save. */
+  duplicate: z.boolean(),
+});
+export type SaveItemResult = z.infer<typeof saveItemResultSchema>;
+
+export const itemPageSchema = z.object({
+  items: z.array(itemSchema),
+  /** Pass as `cursor` to get the next page. Null on the last page. */
+  nextCursor: z.string().nullable(),
+});
+export type ItemPage = z.infer<typeof itemPageSchema>;
+
+export const errorCodeSchema = z.enum([
+  "bad_request",
+  "unauthorized",
+  "not_found",
+  "internal",
+]);
+export type ErrorCode = z.infer<typeof errorCodeSchema>;
+
+export const errorResponseSchema = z.object({
+  error: z.object({ code: errorCodeSchema, message: z.string() }),
+});
+export type ErrorResponse = z.infer<typeof errorResponseSchema>;

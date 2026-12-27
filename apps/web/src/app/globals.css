@@ -15,6 +15,7 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-line: var(--line);
+  --color-control-line: var(--control-line);
   --color-surface: var(--surface);
   --color-danger: var(--danger);
   --font-sans: var(--font-geist-sans);
