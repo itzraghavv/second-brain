@@ -1,5 +1,6 @@
 import "server-only";
 import type { ErrorCode, ErrorResponse } from "@sb/shared";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { resolveAuth, type Auth } from "./auth";
 
@@ -39,6 +40,8 @@ export async function withAuth(
     }
     return await handler(auth);
   } catch (error) {
+    // Next.js throws to say that a route can't be rendered ahead of time.
+    unstable_rethrow(error);
     if (error instanceof RequestError) {
       return errorResponse(error.code, error.message);
     }

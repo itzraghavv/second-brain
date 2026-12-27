@@ -1,4 +1,8 @@
-import { createdTokenSchema, itemPageSchema } from "@sb/shared";
+import {
+  createdTokenSchema,
+  itemPageSchema,
+  searchResponseSchema,
+} from "@sb/shared";
 import { NextRequest } from "next/server";
 import {
   afterAll,
@@ -11,6 +15,8 @@ import {
 } from "vitest";
 import {
   admin,
+  axisVector,
+  claimItem,
   createTestUser,
   deleteTestUser,
   must,
@@ -22,6 +28,7 @@ import * as retryRoute from "@/app/api/items/[id]/retry/route";
 import * as itemRoute from "@/app/api/items/[id]/route";
 import * as itemsRoute from "@/app/api/items/route";
 import * as drainRoute from "@/app/api/jobs/drain/route";
+import * as searchRoute from "@/app/api/search/route";
 import * as tokenRoute from "@/app/api/tokens/[id]/route";
 import * as tokensRoute from "@/app/api/tokens/route";
 
@@ -255,6 +262,45 @@ describe("A's token and B's data", () => {
         .in("user_id", [a.id, b.id]),
     );
     expect(owners).toEqual([{ user_id: a.id }]);
+  });
+
+  it("searches A's saves only, by words and by address", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    for (const id of [itemA, itemB]) {
+      const { error } = await admin.rpc("replace_chunks", {
+        p_item_id: id,
+        p_claim_id: await claimItem(id),
+        p_model: "test",
+        p_chunks: [
+          {
+            position: 0,
+            text: "Shared words",
+            token_count: 2,
+            embedding: axisVector(0),
+          },
+        ],
+      });
+      if (error) throw error;
+    }
+    for (const q of ["shared words", "https://example.com/shared"]) {
+      const response = await searchRoute.GET(
+        request("GET", `/api/search?q=${encodeURIComponent(q)}`, tokenA),
+      );
+      const { searchId, results } = searchResponseSchema.parse(
+        await response.json(),
+      );
+      expect(results.map(({ itemId }) => itemId)).toEqual([itemA]);
+
+      const log = must(
+        await admin
+          .from("search_log")
+          .select("user_id")
+          .eq("id", searchId ?? "")
+          .single(),
+      );
+      expect(log.user_id).toBe(a.id);
+    }
+    vi.unstubAllEnvs();
   });
 
   it("works for A even when the browser is signed in as B", async () => {
