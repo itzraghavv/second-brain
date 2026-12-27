@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 9, background worker
+**Last updated:** PR 11, YouTube transcripts
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                                                                                                   |
-| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, and the background worker. |
-| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut. Imports Chrome's bookmarks from its options page.                                         |
-| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                 |
-| `packages/core`   | Started | The URL canonicalizer, the chunker and the OpenAI embedding adapter.                                                                                                                                                |
-| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                       |
-| `eval`            | Empty   | Package only.                                                                                                                                                                                                       |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                   |
+| Part              | State   | What is there now                                                                                                                                                                                                                                         |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, and the background worker, which also reads YouTube transcripts. |
+| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut. Imports Chrome's bookmarks from its options page.                                                                               |
+| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                       |
+| `packages/core`   | Started | The URL canonicalizer, the chunker and the OpenAI embedding adapter.                                                                                                                                                                                      |
+| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                             |
+| `eval`            | Empty   | Package only.                                                                                                                                                                                                                                             |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                         |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -289,14 +289,16 @@ flowchart TD
   chunk -->|new text| embed[Embed] --> ready
 ```
 
-| File              | Does                                                                                                             |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `index.ts`        | Drains the queue, or processes one save after a response                                                         |
-| `process.ts`      | Takes one save through all steps, and decides what an error means                                                |
-| `extract.ts`      | Gets the text of a save. **X and YouTube (PRs 10, 11) plug in here**; until then they are read like any web page |
-| `fetch-page.ts`   | Fetches a page safely. `public-address.ts` says which addresses are allowed                                      |
-| `read-page.ts`    | Finds the article with Readability, or else takes the page's text and description                                |
-| `page-address.ts` | Decides the page's canonical address after redirects                                                             |
+| File              | Does                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `index.ts`        | Drains the queue, or processes one save after a response                                                                             |
+| `process.ts`      | Takes one save through all steps, and decides what an error means                                                                    |
+| `extract.ts`      | Gets the text of a save. YouTube videos go to `youtube.ts`. **X (PR 10) plugs in here**; until then posts are read like any web page |
+| `fetch-page.ts`   | Fetches a page safely. `public-address.ts` says which addresses are allowed                                                          |
+| `read-page.ts`    | Finds the article with Readability, or else takes the page's text and description                                                    |
+| `page-address.ts` | Decides the page's canonical address after redirects                                                                                 |
+| `youtube.ts`      | Gets a video's title, channel, description and transcript                                                                            |
+| `transcript.ts`   | Keeps a transcript with its times in the item's one text column                                                                      |
 
 **What an error does**
 
@@ -325,6 +327,31 @@ flowchart TD
 - **Schedule:** `wake_worker` runs every minute through `pg_cron`. It calls the route only if
   something is due and the vault holds `worker_url` and `worker_secret` (README, "Worker").
 - **Access:** the route needs `WORKER_SECRET` in the `x-worker-secret` header, or answers 401.
+
+### YouTube videos
+
+```mermaid
+flowchart LR
+  video[Video] --> player[Player data] -->|captions| transcript[Transcript with times]
+  player -->|no captions| about[Title and description]
+  player -->|refused| public[oEmbed and the video's page] --> about
+```
+
+- **No official way:** YouTube only gives a transcript to the video's owner. `youtube.ts` makes
+  the request that YouTube's own Android app makes. YouTube can change it or refuse it at any
+  time, and refuses servers more often than home connections. **If transcripts stop, look here
+  first.** It doesn't try to get around a refusal.
+- **Without a transcript**, the save is `ready` with the title and description. If YouTube
+  refused, rather than the video having no captions, `error` says so. If it was only busy, the
+  save is tried 3 times first.
+- **Which captions:** the language that is spoken, and captions written by people before
+  automatic ones.
+- **Times:** `chunks.metadata.t_start` is the second a chunk begins, and `hybrid_search` returns
+  it as `chunk_metadata`. Search results (PRs 12, 13) link to it with `&t=<seconds>s`.
+- **Stored text:** `content_text` holds the description, then `# Transcript` and one line per
+  caption, such as `[75] and then we`. So a later attempt doesn't ask YouTube again.
+- **Text from the browser** isn't used, unless nothing else can be read: on a video's page it is
+  mostly comments and other videos.
 
 ## Chunking and embedding (built)
 
@@ -388,6 +415,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | OpenAI `text-embedding-3-small`, 1536 dimensions                            | Good quality at low cost; sits behind an interface so it can be swapped                          |
 | `gpt-tokenizer` instead of the plan's `js-tiktoken`                         | Same counts, but over 100 times faster on Chinese or Japanese text, which could stall the worker |
 | Voyage for re-ranking                                                       | Its free allowance covers repeated eval runs                                                     |
+| Our own YouTube requests instead of the plan's transcript library           | The library gives no description, always takes the first language and skips our safe fetching    |
 | `linkedom` instead of the plan's `jsdom`                                    | Smaller and faster to start, and Next.js can bundle it, which `jsdom` often breaks on Vercel     |
 | A page that can't be read still becomes ready if it has a note or selection | The user's own words are worth finding                                                           |
 | The schedule is in a migration, with its address and secret in the vault    | Every project gets it, and no secret is committed                                                |
@@ -417,7 +445,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 8   | Chunker and embeddings                                    | In review |
 | 9   | Worker, web extraction, retries, Failed tab               | In review |
 | 10  | X post capture                                            | Planned   |
-| 11  | YouTube extraction                                        | Planned   |
+| 11  | YouTube extraction                                        | In review |
 | 12  | Hybrid search pipeline and API                            | Planned   |
 | 13  | Search page, ⌘K palette, filters, debug panel             | Planned   |
 | 14  | Eval metrics, labeling tools, 50 queries                  | Planned   |

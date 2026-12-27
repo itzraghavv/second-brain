@@ -18,11 +18,22 @@ const HEADERS = {
 export interface FetchedPage {
   /** Where the redirects ended. */
   url: string;
-  kind: "html" | "text";
+  /** "json" only for a data request. */
+  kind: "html" | "text" | "json";
   body: string;
 }
 
-export type FetchPage = (url: string) => Promise<FetchedPage>;
+/** Asks for JSON instead of a page. */
+export interface DataRequest {
+  /** Sent as JSON in a POST. Without it, the request is a GET. */
+  post?: unknown;
+  userAgent?: string;
+}
+
+export type FetchPage = (
+  url: string,
+  data?: DataRequest,
+) => Promise<FetchedPage>;
 
 class BlockedAddressError extends Error {}
 
@@ -51,25 +62,33 @@ export function createPageFetcher({
   };
   const agent = new Agent({ connect: { lookup: lookupAllowed } });
 
-  async function send(url: URL, signal: AbortSignal): Promise<Response> {
+  async function send(
+    url: URL,
+    signal: AbortSignal,
+    data?: DataRequest,
+  ): Promise<Response> {
     // An address written as numbers is never looked up.
     const host = url.hostname.replace(/^\[|\]$/g, "");
     if (isIP(host) && !isAllowed(host)) throw new BlockedAddressError();
     return fetch(url, {
       dispatcher: agent,
-      headers: HEADERS,
+      headers: data ? dataHeaders(data) : HEADERS,
       redirect: "manual",
       signal,
+      ...(data?.post !== undefined && {
+        method: "POST",
+        body: JSON.stringify(data.post),
+      }),
     });
   }
 
-  return async function fetchPage(address) {
+  return async function fetchPage(address, data) {
     const signal = AbortSignal.timeout(timeoutMs);
     let url = parseWebUrl(address);
     try {
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         if (!url) throw new PermanentError("That isn't a web address.");
-        const response = await send(url, signal);
+        const response = await send(url, signal, data);
 
         const location = response.headers.get("location");
         if (response.status >= 300 && response.status < 400 && location) {
@@ -83,7 +102,7 @@ export function createPageFetcher({
           await response.body?.cancel();
           throw statusError(response);
         }
-        return { url: url.href, ...(await readBody(response)) };
+        return { url: url.href, ...(await readBody(response, data)) };
       }
     } catch (error) {
       throw toKnownError(error);
@@ -92,8 +111,18 @@ export function createPageFetcher({
   };
 }
 
+function dataHeaders({ post, userAgent }: DataRequest) {
+  return {
+    ...HEADERS,
+    accept: "application/json",
+    ...(userAgent && { "user-agent": userAgent }),
+    ...(post !== undefined && { "content-type": "application/json" }),
+  };
+}
+
 async function readBody(
   response: Response,
+  data?: DataRequest,
 ): Promise<Pick<FetchedPage, "kind" | "body">> {
   const contentType = response.headers.get("content-type") ?? "text/html";
   const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
@@ -101,7 +130,9 @@ async function readBody(
     ? "html"
     : ["text/plain", "text/markdown"].includes(type)
       ? "text"
-      : undefined;
+      : data && type === "application/json"
+        ? "json"
+        : undefined;
   if (!kind) {
     await response.body?.cancel();
     throw new PermanentError(

@@ -121,6 +121,10 @@ select vault.create_secret('https://<app>/api/jobs/drain', 'worker_url');
 select vault.create_secret('<WORKER_SECRET>', 'worker_secret');
 ```
 
+YouTube videos are searched by what is said in them. YouTube has no official way to read
+transcripts and sometimes refuses, above all to servers. Those videos are searched by title and
+description instead, and the list says so.
+
 Saves that couldn't be read are under **Failed** in the list, with the reason and a **Retry**
 button.
 
