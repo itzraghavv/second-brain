@@ -91,6 +91,7 @@ it("finds the save of a label, also after it was merged into another", () => {
     [
       { query_id: "q001", canonical_url: "https://example.com/new", grade: 1 },
       { query_id: "q001", canonical_url: "https://example.com/old", grade: 3 },
+      { query_id: "q001", canonical_url: "https://example.com/was", grade: 1 },
       { query_id: "q001", canonical_url: "note:n", grade: 2 },
       { query_id: "q001", canonical_url: "https://example.com/gone", grade: 3 },
     ],
@@ -101,6 +102,7 @@ it("finds the save of a label, also after it was merged into another", () => {
         canonical_url: "https://example.com/new",
         metadata: {
           merged_urls: ["https://www.example.com/old/?utm_source=x"],
+          aliases: ["https://example.com/was"],
         },
       },
       { ...save, id: "n", canonical_url: null, metadata: {} },

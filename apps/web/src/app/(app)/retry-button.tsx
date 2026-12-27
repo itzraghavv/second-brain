@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 
 const api = new ApiClient();
 
-/** Queues a failed save again, and reloads the list. */
+/** Queues a save again, and reloads the list. */
 export function RetryButton({ id, name }: { id: string; name: string }) {
   const router = useRouter();
   const [failed, setFailed] = useState(false);

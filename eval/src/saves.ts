@@ -40,7 +40,10 @@ export async function loadSaves(db: Db, userId: string): Promise<Save[]> {
   }
 }
 
-const mergedSchema = z.object({ merged_urls: z.array(z.string()) });
+const earlierSchema = z.object({
+  merged_urls: z.array(z.string()).default([]),
+  aliases: z.array(z.string()).default([]),
+});
 
 /**
  * Turns labels into grades by save id, for each query. `missing` are the labels whose save
@@ -49,9 +52,11 @@ const mergedSchema = z.object({ merged_urls: z.array(z.string()) });
 export function resolveLabels(labels: Label[], saves: Save[]) {
   const ids = new Map<string, string>();
   for (const { id, metadata } of saves) {
-    // The worker may have merged a save into another one since it was labeled.
-    const merged = mergedSchema.safeParse(metadata).data?.merged_urls ?? [];
-    for (const url of merged) ids.set(canonicalizeUrl(url) ?? url, id);
+    // The worker may have merged a save into another one since it was labeled, or changed its
+    // address to the page's real one.
+    const { data } = earlierSchema.safeParse(metadata);
+    for (const url of [...(data?.merged_urls ?? []), ...(data?.aliases ?? [])])
+      ids.set(canonicalizeUrl(url) ?? url, id);
   }
   for (const save of saves) ids.set(saveKey(save), save.id);
 

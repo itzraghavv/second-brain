@@ -38,6 +38,13 @@ const deps: WorkerDeps = {
   fetchPage,
 };
 
+const failing = (error: Error): WorkerDeps => ({
+  ...deps,
+  fetchPage: async () => {
+    throw error;
+  },
+});
+
 let counter = 0;
 async function add(values: Record<string, unknown> = {}) {
   const url = `https://site-${++counter}.example/page`;
@@ -285,6 +292,30 @@ describe("a saved video", () => {
     ]);
   });
 
+  it("asks for a missing transcript again each time it is processed", async () => {
+    const { id } = await addVideo();
+    await run(id, youTube(""));
+    expect((await get(id)).metadata).toMatchObject({ transcript: "missing" });
+
+    // Still refused, and even the title can't be read: nothing gets worse.
+    for (const using of [youTube(""), failing(new TemporaryError("Busy."))]) {
+      await requeue(id, { error: null });
+      expect(await run(id, using)).toEqual({ outcome: "ready" });
+      expect(await get(id)).toMatchObject({
+        content_text: "About pools.",
+        metadata: { transcript: "missing" },
+        error: expect.stringContaining("transcript"),
+      });
+    }
+
+    await requeue(id, { error: null });
+    await run(id, youTube(JSON.stringify({ events: lines })));
+    const item = await get(id);
+    expect(item.error).toBeNull();
+    expect(item.metadata).not.toHaveProperty("transcript");
+    expect((await chunksOf(id)).length).toBeGreaterThan(2);
+  });
+
   it("tries a busy YouTube 3 times before going without", async () => {
     const { id } = await addVideo();
     const busy = youTube(new TemporaryError("Busy."));
@@ -298,12 +329,6 @@ describe("a saved video", () => {
 });
 
 describe("a save that fails", () => {
-  const failing = (error: Error): WorkerDeps => ({
-    ...deps,
-    fetchPage: async () => {
-      throw error;
-    },
-  });
   const embedFailing = (error: EmbeddingError): WorkerDeps => ({
     ...deps,
     embedder: {
@@ -333,6 +358,19 @@ describe("a save that fails", () => {
       status: "ready",
       error: expect.stringContaining("Gone."),
     });
+    expect(await chunksOf(id)).toMatchObject([{ text: "pgbouncer!" }]);
+  });
+
+  it("stays findable by them if the site never answers", async () => {
+    const { id } = await add({ note: "pgbouncer!" });
+    const using = failing(new TemporaryError("Busy."));
+    expect(await run(id, using)).toEqual({ outcome: "retry" });
+    await admin
+      .from("items")
+      .update({ attempts: 4, next_attempt_at: new Date(0).toISOString() })
+      .eq("id", id);
+    expect(await run(id, using)).toEqual({ outcome: "ready" });
+    expect((await get(id)).error).toContain("Busy.");
     expect(await chunksOf(id)).toMatchObject([{ text: "pgbouncer!" }]);
   });
 
@@ -380,6 +418,10 @@ describe("a save that fails", () => {
       outcome: "retry",
       stop: "Down",
     });
+    // However long that lasts, the save doesn't run out of attempts.
+    const item = await get(id);
+    expect(item).toMatchObject({ status: "queued", attempts: 0 });
+    expect(Date.parse(item.next_attempt_at)).toBeGreaterThan(Date.now());
     const other = await add();
     const refused = new EmbeddingError("input", "Refused");
     expect(await run(other.id, embedFailing(refused))).toEqual({
@@ -464,6 +506,60 @@ describe("two saves of the same page", () => {
       status: "queued",
       metadata: { merged_urls: [short.url] },
     });
+  });
+
+  const saveUrl = async (url: string) =>
+    must(
+      await admin
+        .rpc("save_item", {
+          p_user_id: user.id,
+          p_source: "web",
+          p_url: url,
+          p_canonical_url: url,
+          p_note: "Again",
+        })
+        .single(),
+    );
+
+  it("are found by every address that led to the page", async () => {
+    const moved = await add();
+    const target = `${moved.url}/2024/new-place`;
+    await run(moved.id, redirectTo(target));
+    expect(await get(moved.id)).toMatchObject({
+      canonical_url: target,
+      metadata: { aliases: [moved.url] },
+    });
+
+    const short = await add();
+    expect(await run(short.id, redirectTo(target))).toEqual({
+      outcome: "merged",
+    });
+    for (const url of [target, moved.url!, short.url!]) {
+      expect(await saveUrl(url)).toEqual({
+        item_id: moved.id,
+        duplicate: true,
+      });
+    }
+
+    // A page that redirects to an address the first save had before.
+    const late = await add();
+    expect(await run(late.id, redirectTo(moved.url!))).toEqual({
+      outcome: "merged",
+    });
+    expect((await get(moved.id)).metadata).toMatchObject({
+      aliases: [moved.url, short.url, late.url].sort(),
+    });
+  });
+
+  it("stay apart if a redirect only led to the site's blog", async () => {
+    const outcomes = [];
+    for (const name of ["one", "two"]) {
+      const url = `https://dead.example/2020/post-${name}`;
+      const { id } = await add({ url, canonical_url: url });
+      outcomes.push(await run(id, redirectTo("https://dead.example/blog")));
+      expect((await get(id)).canonical_url).toBe(url);
+    }
+    expect(outcomes).toEqual([{ outcome: "ready" }, { outcome: "ready" }]);
   });
 
   it("stay apart if they belong to different users", async () => {

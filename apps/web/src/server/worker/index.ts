@@ -3,10 +3,11 @@ import { createOpenAIEmbedder } from "@sb/core";
 import type { DrainResult } from "@sb/shared";
 import { after } from "next/server";
 import { createSecretClient, type Db } from "../supabase";
+import { MAX_ATTEMPTS } from "./errors";
 import type { ItemRow } from "./extract";
 import { createPageFetcher } from "./fetch-page";
 import { HostQueue } from "./host-queue";
-import { MAX_ATTEMPTS, processItem, type WorkerDeps } from "./process";
+import { processItem, type WorkerDeps } from "./process";
 
 /** Vercel stops a function after this long. The routes that run the worker set it too. */
 const MAX_DURATION_S = 300;

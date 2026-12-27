@@ -1,5 +1,8 @@
 // What can go wrong with one save. The messages are shown to the user next to it.
 
+/** After this many, temporary errors and crashes count as permanent. */
+export const MAX_ATTEMPTS = 5;
+
 /** Trying again won't help: the page is gone, or it isn't something we can read. */
 export class PermanentError extends Error {
   override name = "PermanentError";
