@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 8, chunking and embedding
+**Last updated:** PR 9, background worker
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                                                                                           |
-| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them, extension tokens in Settings, the Connect page, and bookmark import from a file. Saves stay `queued`: nothing processes them yet. |
-| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut. Imports Chrome's bookmarks from its options page.                                 |
-| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, and the database types generated from the schema.                                                                                                             |
-| `packages/core`   | Started | The URL canonicalizer, the chunker and the OpenAI embedding adapter. Nothing calls the last two until the worker exists (PR 9).                                                                             |
-| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, and the sign-up allow list. Tests for all of it.                                                                              |
-| `eval`            | Empty   | Package only.                                                                                                                                                                                               |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                           |
+| Part              | State   | What is there now                                                                                                                                                                                                   |
+| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, and the background worker. |
+| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections and links from a popup, the right-click menu and a shortcut. Imports Chrome's bookmarks from its options page.                                         |
+| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                 |
+| `packages/core`   | Started | The URL canonicalizer, the chunker and the OpenAI embedding adapter.                                                                                                                                                |
+| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                       |
+| `eval`            | Empty   | Package only.                                                                                                                                                                                                       |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                   |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -59,6 +59,7 @@ stateDiagram-v2
   processing --> ready: chunks stored
   processing --> queued: temporary error
   processing --> failed: permanent error or 5 attempts
+  processing --> failed: worker died 5 times
   failed --> queued: retry button
 ```
 
@@ -87,20 +88,23 @@ Everything is in `supabase/migrations`. Change it only by adding a migration.
 | `api_tokens`     | An extension token, stored as a hash | List, rename and revoke, never see hashes |
 | `allowed_emails` | An email that may create an account  | Nothing                                   |
 
-| Function                | Does                                                                     | Who can run it          |
-| ----------------------- | ------------------------------------------------------------------------ | ----------------------- |
-| `save_item`             | Saves a page, or adds to the earlier save of the same page               | Signed-in users, worker |
-| `claim_items`           | Leases due items to a worker, each with a new `claim_id`                 | Worker only             |
-| `replace_chunks`        | Swaps an item's chunks and marks it ready, if the claim is still current | Worker only             |
-| `hybrid_search`         | Returns keyword and vector matches with their ranks                      | Signed-in users, worker |
-| `related_items`         | Returns the items closest to one item                                    | Signed-in users, worker |
-| `require_allowed_email` | Refuses a sign-up unless the email is on the list                        | Supabase Auth, tests    |
+| Function                | Does                                                                                            | Who can run it          |
+| ----------------------- | ----------------------------------------------------------------------------------------------- | ----------------------- |
+| `save_item`             | Saves a page, or adds to the earlier save of the same page                                      | Signed-in users, worker |
+| `claim_items`           | Leases due items to a worker, each with a new `claim_id`. Fails those whose worker died 5 times | Worker only             |
+| `store_page`            | Keeps the text of a fetched page. Merges the item into an earlier save of the same page         | Worker only             |
+| `finish_item`           | Stores the chunks, if they changed, and marks the item ready                                    | Worker only             |
+| `wake_worker`           | Calls the worker route if there is work                                                         | The schedule            |
+| `replace_chunks`        | Swaps an item's chunks and marks it ready. `finish_item` runs it                                | Worker only             |
+| `hybrid_search`         | Returns keyword and vector matches with their ranks                                             | Signed-in users, worker |
+| `related_items`         | Returns the items closest to one item                                                           | Signed-in users, worker |
+| `require_allowed_email` | Refuses a sign-up unless the email is on the list                                               | Supabase Auth, tests    |
 
 **Claims.** Two workers never hold the same item at once, but an item can be claimed again
 when its lease runs out, so it may be processed more than once. Each claim gets its own
-`claim_id`, and only the latest one can finish the item: `replace_chunks` returns false and
-changes nothing for an older one. Anything else the worker writes to an item must check
-`claim_id` too.
+`claim_id`, and only the latest one can change the item: `store_page`, `finish_item` and
+`replace_chunks` change nothing for an older one. Anything else the worker writes to an item
+must check `claim_id` too.
 
 **Two ways in.** The publishable key acts as the signed-in user, and row-level
 security limits it to their rows. The secret key skips row-level security, so server
@@ -189,21 +193,21 @@ sequenceDiagram
 3. For a page saved before, the new note, selection and tags are **added** to the earlier
    save. If there is new text to search, the save goes back to `queued`.
 
-| Route             | Method | Does                                                            | Takes a token |
-| ----------------- | ------ | --------------------------------------------------------------- | ------------- |
-| `/api/items`      | GET    | Lists saves, newest first. Filters: source, status, tag, opened | Yes           |
-| `/api/items`      | POST   | Saves. Answers 200 with `duplicate: true` for an earlier save   | Yes           |
-| `/api/items/[id]` | GET    | One save, with its number of chunks                             | Yes           |
-| `/api/items/[id]` | PATCH  | Changes the title, note or tags                                 | No            |
-| `/api/items/[id]` | DELETE | Deletes the save and its chunks                                 | No            |
+| Route                   | Method | Does                                                            | Takes a token |
+| ----------------------- | ------ | --------------------------------------------------------------- | ------------- |
+| `/api/items`            | GET    | Lists saves, newest first. Filters: source, status, tag, opened | Yes           |
+| `/api/items`            | POST   | Saves. Answers 200 with `duplicate: true` for an earlier save   | Yes           |
+| `/api/items/[id]`       | GET    | One save, with its number of chunks                             | Yes           |
+| `/api/items/[id]`       | PATCH  | Changes the title, note or tags                                 | No            |
+| `/api/items/[id]`       | DELETE | Deletes the save and its chunks                                 | No            |
+| `/api/items/[id]/retry` | POST   | Queues a failed save again                                      | No            |
 
 Routes are thin: `src/server/api.ts` checks the user and the request, and
 `src/server/items.ts` holds the queries. Every query there filters by `user_id` itself,
 because extension tokens skip row-level security.
 
-**For the worker (PR 9):** a save can go back to `queued` while it is being processed.
-`replace_chunks` leaves it queued then, and the failure path must do the same. The content
-hash that skips unchanged text has to cover the note and selection too.
+After a save, retry or edit, the same request starts the worker for that one save, once the
+response is sent (`processSoon`).
 
 ## Saving from the browser (built)
 
@@ -230,7 +234,7 @@ sequenceDiagram
 - **Reading the page:** `lib/capture.ts` finds the article with Readability, or takes all
   visible text if there is none. Because this happens in the user's own tab, it also works
   on pages behind a login. A saved link has no text; the worker will fetch it.
-- **Text format:** `lib/article-text.ts` separates paragraphs with a blank line and marks
+- **Text format:** `article-text.ts` in `packages/shared` separates paragraphs with a blank line and marks
   headings with `#` to `###`, which is what the chunker (PR 8) splits on.
 - **Who sends:** always the background script. Chrome destroys the popup, and its requests,
   when the user clicks elsewhere. The menu and shortcut skip the popup and start there.
@@ -267,16 +271,68 @@ flowchart LR
 - **Permission:** the extension asks for `bookmarks` when the user clicks Import, not when it
   is installed.
 
-**For the worker (PR 9):** `claim_items` takes the oldest job first, so a new save waits
-behind a whole import unless the drain that follows a save claims that item itself.
+## The worker (built)
 
-## Chunking and embedding (built, not used yet)
+Turns `queued` saves into `ready` ones. The code is in `apps/web/src/server/worker`.
 
-Both live in `packages/core`. The worker (PR 9) will call them in this order:
+```mermaid
+flowchart TD
+  save[A save, edit or retry] -->|that save, right away| claim
+  cron[Schedule, every minute] --> drain[POST /api/jobs/drain] -->|oldest first, 4 at a time| claim
+  dev[pnpm worker:dev] --> drain
+  claim[claim_items] --> text{Text at hand?}
+  text -->|from the browser, or an earlier attempt| chunk[Chunk]
+  text -->|no| fetch[Fetch the page, find the article]
+  fetch --> store[store_page] --> chunk
+  store -->|same page as another save| merged[Merged]
+  chunk -->|unchanged| ready[finish_item: ready]
+  chunk -->|new text| embed[Embed] --> ready
+```
+
+| File              | Does                                                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `index.ts`        | Drains the queue, or processes one save after a response                                                         |
+| `process.ts`      | Takes one save through all steps, and decides what an error means                                                |
+| `extract.ts`      | Gets the text of a save. **X and YouTube (PRs 10, 11) plug in here**; until then they are read like any web page |
+| `fetch-page.ts`   | Fetches a page safely. `public-address.ts` says which addresses are allowed                                      |
+| `read-page.ts`    | Finds the article with Readability, or else takes the page's text and description                                |
+| `page-address.ts` | Decides the page's canonical address after redirects                                                             |
+
+**What an error does**
+
+| Problem                                                 | Result                                                                                               |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Page gone, refused, too large, not a web page, or empty | `failed` at once. With a note or selection, it becomes `ready` with only those, and `error` says why |
+| Timeout, rate limit, server error                       | `queued` again after 1, 2, 4, then 8 minutes, or longer if the site asks. `failed` after 5 attempts  |
+| The worker dies                                         | Claimed again when the lease ends (5 minutes). `failed` after 5 attempts                             |
+| OpenAI is down or busy                                  | As a temporary error, and this run of the worker stops, so the backlog doesn't lose attempts         |
+| Wrong OpenAI key or empty budget                        | `queued` for 10 minutes, without counting the attempt. This run stops                                |
+| No `OPENAI_API_KEY`                                     | Nothing is claimed                                                                                   |
+
+- **Safe fetching:** only `http(s)` to public addresses. The check runs when the connection is
+  made, on the address that is really used, and again for each redirect. At most 5 redirects,
+  15 seconds and 5 MB after decompression.
+- **Polite fetching:** one run opens one page per site at a time, with a second in between.
+- **Merging:** if a page turns out to have the address of another save, its note, selection and
+  tags move there and the row is deleted. The lost address is kept in `metadata.merged_urls`.
+  Home pages, login pages and the like never count as the page's address, because many dead
+  links lead to the same one. Importing such a bookmark again adds it, and the worker merges it.
+- **Unchanged text:** `content_hash` covers the finished chunks, so also the title, note,
+  selection and the chunker's rules. If it is the same, and so is the model, nothing is
+  embedded.
+- **Time:** a run claims saves for 3 minutes and may last 5, the most that Vercel's free plan
+  allows. The next run continues. Several can run at once.
+- **Schedule:** `wake_worker` runs every minute through `pg_cron`. It calls the route only if
+  something is due and the vault holds `worker_url` and `worker_secret` (README, "Worker").
+- **Access:** the route needs `WORKER_SECRET` in the `x-worker-secret` header, or answers 401.
+
+## Chunking and embedding (built)
+
+Both live in `packages/core`. The worker calls them in this order:
 
 ```mermaid
 flowchart LR
-  save[Text, note, selection] --> chunkItem --> embeddingText --> embed[embedder.embed] --> replace_chunks
+  save[Text, note, selection] --> chunkItem --> embeddingText --> embed[embedder.embed] --> finish_item
 ```
 
 **The chunker** (`chunker.ts`) is one function, `chunkItem`. Sizes are in tokens.
@@ -299,7 +355,7 @@ flowchart LR
 sends 96 texts per request and never retries, because the job queue does that. A failure is an
 `EmbeddingError` whose `kind` says what to do:
 
-| Kind        | Example                           | For the worker (PR 9)                               |
+| Kind        | Example                           | What the worker does                                |
 | ----------- | --------------------------------- | --------------------------------------------------- |
 | `temporary` | Rate limit, timeout, server error | Queue it again, after `retryAfterMs` if that is set |
 | `setup`     | Wrong key, budget used up         | Stop, and don't blame the save: all would fail      |
@@ -321,28 +377,31 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 
 ## Decisions
 
-| Decision                                                                 | Why                                                                                              |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| Supabase for database, auth, search, queue and schedule                  | One service, and row-level security covers all data                                              |
-| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`    | No extra service; a crashed job is picked up again when its lease expires                        |
-| Database functions run with the caller's rights, not their owner's       | Row-level security still applies when a signed-in user calls them                                |
-| Saving again during processing leaves the item `queued`                  | `replace_chunks` only marks a `processing` item ready, so the new text is still processed        |
-| Supabase's new publishable and secret keys                               | The older `anon` and `service_role` keys are being retired                                       |
-| Rank fusion in TypeScript, not SQL                                       | The eval can change settings without a migration                                                 |
-| OpenAI `text-embedding-3-small`, 1536 dimensions                         | Good quality at low cost; sits behind an interface so it can be swapped                          |
-| `gpt-tokenizer` instead of the plan's `js-tiktoken`                      | Same counts, but over 100 times faster on Chinese or Japanese text, which could stall the worker |
-| Voyage for re-ranking                                                    | Its free allowance covers repeated eval runs                                                     |
-| Extension signs in with a revocable token                                | Simpler than sharing a login session with an extension; only the hash is stored                  |
-| An extension build talks to one web app address                          | A token can only ever be sent to the app that made it                                            |
-| Signing in runs on the server, with no Supabase client in the browser    | The session stays out of reach of page scripts                                                   |
-| Only allow-listed emails can sign up in production                       | Strangers can't spend the API budget                                                             |
-| Saving a page again adds the new note or selection to the existing save  | Nothing the user typed is lost                                                                   |
-| The extension sends the page's own address, not its `rel=canonical` link | Pages that change without reloading can keep the previous page's link in place                   |
-| Importing a page that was saved before changes nothing                   | An import can be repeated, or continued after an error                                           |
-| Bookmark folders become tags, except the browser's own top folders       | It is the only sorting the user did, and the tag filter can use it                               |
-| v1 kept as the branch `v1-legacy`                                        | Full rewrite in the same repo without losing the old code                                        |
-| A random `claim_id` per claim, not the `attempts` count                  | Saving a page again resets `attempts`, so an old worker could match a newer claim                |
-| A revoked token can't be un-revoked, enforced by a trigger               | A signed-in user may edit their tokens, and revoking has to be final                             |
+| Decision                                                                    | Why                                                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Supabase for database, auth, search, queue and schedule                     | One service, and row-level security covers all data                                              |
+| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`       | No extra service; a crashed job is picked up again when its lease expires                        |
+| Database functions run with the caller's rights, not their owner's          | Row-level security still applies when a signed-in user calls them                                |
+| Saving again during processing leaves the item `queued`                     | `replace_chunks` only marks a `processing` item ready, so the new text is still processed        |
+| Supabase's new publishable and secret keys                                  | The older `anon` and `service_role` keys are being retired                                       |
+| Rank fusion in TypeScript, not SQL                                          | The eval can change settings without a migration                                                 |
+| OpenAI `text-embedding-3-small`, 1536 dimensions                            | Good quality at low cost; sits behind an interface so it can be swapped                          |
+| `gpt-tokenizer` instead of the plan's `js-tiktoken`                         | Same counts, but over 100 times faster on Chinese or Japanese text, which could stall the worker |
+| Voyage for re-ranking                                                       | Its free allowance covers repeated eval runs                                                     |
+| `linkedom` instead of the plan's `jsdom`                                    | Smaller and faster to start, and Next.js can bundle it, which `jsdom` often breaks on Vercel     |
+| A page that can't be read still becomes ready if it has a note or selection | The user's own words are worth finding                                                           |
+| The schedule is in a migration, with its address and secret in the vault    | Every project gets it, and no secret is committed                                                |
+| Extension signs in with a revocable token                                   | Simpler than sharing a login session with an extension; only the hash is stored                  |
+| An extension build talks to one web app address                             | A token can only ever be sent to the app that made it                                            |
+| Signing in runs on the server, with no Supabase client in the browser       | The session stays out of reach of page scripts                                                   |
+| Only allow-listed emails can sign up in production                          | Strangers can't spend the API budget                                                             |
+| Saving a page again adds the new note or selection to the existing save     | Nothing the user typed is lost                                                                   |
+| The extension sends the page's own address, not its `rel=canonical` link    | Pages that change without reloading can keep the previous page's link in place                   |
+| Importing a page that was saved before changes nothing                      | An import can be repeated, or continued after an error                                           |
+| Bookmark folders become tags, except the browser's own top folders          | It is the only sorting the user did, and the tag filter can use it                               |
+| v1 kept as the branch `v1-legacy`                                           | Full rewrite in the same repo without losing the old code                                        |
+| A random `claim_id` per claim, not the `attempts` count                     | Saving a page again resets `attempts`, so an old worker could match a newer claim                |
+| A revoked token can't be un-revoked, enforced by a trigger                  | A signed-in user may edit their tokens, and revoking has to be final                             |
 
 ## PR map
 
@@ -356,7 +415,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 6   | Extension popup, page capture, right-click menu, shortcut | In review |
 | 7   | Bookmark import                                           | In review |
 | 8   | Chunker and embeddings                                    | In review |
-| 9   | Worker, web extraction, retries, Failed tab               | Planned   |
+| 9   | Worker, web extraction, retries, Failed tab               | In review |
 | 10  | X post capture                                            | Planned   |
 | 11  | YouTube extraction                                        | Planned   |
 | 12  | Hybrid search pipeline and API                            | Planned   |

@@ -253,5 +253,22 @@ describe("worker functions", () => {
       p_model: "test",
     });
     expect(replace.error?.code).toBe(PERMISSION_DENIED);
+
+    const claimed = { p_item_id: itemId, p_claim_id: crypto.randomUUID() };
+    const store = await db().rpc("store_page", {
+      ...claimed,
+      p_canonical_url: "https://example.com/other",
+      p_text: "text",
+    });
+    expect(store.error?.code).toBe(PERMISSION_DENIED);
+    const finish = await db().rpc("finish_item", {
+      ...claimed,
+      p_content_hash: "hash",
+      p_truncated: false,
+      p_model: "test",
+    });
+    expect(finish.error?.code).toBe(PERMISSION_DENIED);
+    const wake = await db().rpc("wake_worker");
+    expect(wake.error?.code).toBe(PERMISSION_DENIED);
   });
 });

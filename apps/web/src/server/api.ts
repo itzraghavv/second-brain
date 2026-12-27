@@ -76,7 +76,7 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-function errorResponse(code: ErrorCode, message: string) {
+export function errorResponse(code: ErrorCode, message: string) {
   const body: ErrorResponse = { error: { code, message } };
   return Response.json(body, { status: STATUS[code] });
 }

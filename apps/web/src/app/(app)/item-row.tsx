@@ -1,6 +1,7 @@
 import type { Item, ItemStatus } from "@sb/shared";
 import { LocalDate } from "@/components/local-date";
 import { DeleteButton } from "./delete-button";
+import { RetryButton } from "./retry-button";
 
 const STATUS: Record<ItemStatus, { label: string; className: string }> = {
   queued: { label: "Queued", className: "border-line text-muted" },
@@ -41,7 +42,13 @@ export function ItemRow({ item }: { item: Item }) {
             {item.note}
           </p>
         )}
-        {item.error && <p className="text-danger text-sm">{item.error}</p>}
+        {item.error && (
+          <p
+            className={`text-sm ${item.status === "failed" ? "text-danger" : "text-muted"}`}
+          >
+            {item.error}
+          </p>
+        )}
         <p className="text-muted flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span
             className={`rounded-full border px-2 py-0.5 text-xs font-medium ${status.className}`}
@@ -55,7 +62,10 @@ export function ItemRow({ item }: { item: Item }) {
           ))}
         </p>
       </div>
-      <DeleteButton id={item.id} name={name} />
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        {item.status === "failed" && <RetryButton id={item.id} name={name} />}
+        <DeleteButton id={item.id} name={name} />
+      </div>
     </li>
   );
 }

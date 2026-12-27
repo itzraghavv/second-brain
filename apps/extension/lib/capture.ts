@@ -1,5 +1,5 @@
 import { Readability } from "@mozilla/readability";
-import { articleText } from "./article-text";
+import { articleText } from "@sb/shared";
 
 /** What the capture script reads from a page. */
 export interface Capture {

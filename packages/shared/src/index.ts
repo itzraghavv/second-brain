@@ -1,4 +1,5 @@
 export * from "./api";
+export * from "./article-text";
 export * from "./bookmarks";
 export * from "./client";
 export type { Database } from "./db";

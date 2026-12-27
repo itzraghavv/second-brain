@@ -1,5 +1,17 @@
 // Turns an article's HTML into plain text that the chunker can split: paragraphs are
 // separated by a blank line, and headings keep their level as "#", "##" or "###".
+// The extension uses it on the page in the browser, and the worker on a page it fetched.
+
+/** The part of the DOM's Node that is needed here. This package has no DOM types. */
+export interface ArticleNode {
+  readonly nodeType: number;
+  readonly nodeName: string;
+  readonly textContent: string | null;
+  readonly childNodes: Iterable<ArticleNode>;
+}
+
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
 
 const SKIP = new Set([
   "SCRIPT",
@@ -11,6 +23,7 @@ const SKIP = new Set([
   "INPUT",
   "SELECT",
   "TEXTAREA",
+  "TITLE",
 ]);
 
 const BLOCKS = new Set([
@@ -40,7 +53,7 @@ const BLOCKS = new Set([
   "UL",
 ]);
 
-export function articleText(root: Node): string {
+export function articleText(root: ArticleNode): string {
   const paragraphs: string[] = [];
   let line = "";
   let bullet = "";
@@ -57,16 +70,16 @@ export function articleText(root: Node): string {
     line = "";
   }
 
-  function visitChildren(node: Node) {
+  function visitChildren(node: ArticleNode) {
     for (const child of node.childNodes) visit(child);
   }
 
-  function visit(node: Node) {
-    if (node.nodeType === Node.TEXT_NODE) {
+  function visit(node: ArticleNode) {
+    if (node.nodeType === TEXT_NODE) {
       line += (node.textContent ?? "").replace(/\s+/g, " ");
       return;
     }
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    if (node.nodeType !== ELEMENT_NODE) return;
 
     const tag = node.nodeName.toUpperCase();
     if (SKIP.has(tag)) return;

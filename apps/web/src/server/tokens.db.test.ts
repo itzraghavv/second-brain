@@ -1,6 +1,14 @@
 import { createdTokenSchema, itemPageSchema } from "@sb/shared";
 import { NextRequest } from "next/server";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   admin,
   createTestUser,
@@ -9,8 +17,10 @@ import {
   type TestUser,
 } from "../../../../supabase/tests/helpers";
 import * as importRoute from "@/app/api/imports/bookmarks/route";
+import * as retryRoute from "@/app/api/items/[id]/retry/route";
 import * as itemRoute from "@/app/api/items/[id]/route";
 import * as itemsRoute from "@/app/api/items/route";
+import * as drainRoute from "@/app/api/jobs/drain/route";
 import * as tokenRoute from "@/app/api/tokens/[id]/route";
 import * as tokensRoute from "@/app/api/tokens/route";
 
@@ -25,6 +35,13 @@ vi.mock("@/server/supabase", async (importOriginal) => ({
     const { anonymous } = await import("../../../../supabase/tests/helpers");
     return anonymous;
   },
+}));
+
+// Work after the response needs a running server too, and would start the worker.
+const after = vi.hoisted(() => vi.fn());
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after,
 }));
 
 let a: TestUser;
@@ -256,6 +273,10 @@ describe("routes that need a browser session", () => {
         ),
     ],
     [
+      "retry a save",
+      () => retryRoute.POST(request("POST", "/r", tokenA), context(itemA)),
+    ],
+    [
       "delete a save",
       () => itemRoute.DELETE(request("DELETE", "/i", tokenA), context(itemA)),
     ],
@@ -277,5 +298,66 @@ describe("a caller without a working token", () => {
   it("doesn't fall back to the browser's session", async () => {
     const response = await as(a, () => list(`sb_pat_${"a".repeat(43)}`));
     expect(response.status).toBe(401);
+  });
+});
+
+describe("retrying a save", () => {
+  const retry = (user: TestUser, id: string) =>
+    as(user, () => retryRoute.POST(request("POST", "/r"), context(id)));
+  const fail = () =>
+    admin
+      .from("items")
+      .update({ status: "failed", attempts: 5, error: "Gone." })
+      .eq("id", itemA);
+
+  it("queues it and starts the worker", async () => {
+    await fail();
+    after.mockClear();
+    const response = await retry(a, itemA);
+    expect(await response.json()).toMatchObject({
+      status: "queued",
+      error: null,
+    });
+    expect(after).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't work for someone else", async () => {
+    await fail();
+    expect((await retry(b, itemA)).status).toBe(404);
+    const item = must(
+      await admin.from("items").select("status").eq("id", itemA).single(),
+    );
+    expect(item.status).toBe("failed");
+  });
+});
+
+describe("the worker route", () => {
+  const drain = (secret?: string) =>
+    drainRoute.POST(
+      new Request("http://localhost:3000/api/jobs/drain", {
+        method: "POST",
+        headers: secret === undefined ? {} : { "x-worker-secret": secret },
+      }),
+    );
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("answers 401 without the right secret, or if none is set", async () => {
+    vi.stubEnv("WORKER_SECRET", "right");
+    expect((await drain()).status).toBe(401);
+    expect((await drain("wrong")).status).toBe(401);
+    vi.stubEnv("WORKER_SECRET", "");
+    expect((await drain("")).status).toBe(401);
+  });
+
+  it("says so when there is no OpenAI key, and claims nothing", async () => {
+    vi.stubEnv("WORKER_SECRET", "right");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    const response = await drain("right");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ready: 0,
+      stopped: expect.stringContaining("OPENAI_API_KEY"),
+    });
   });
 });
