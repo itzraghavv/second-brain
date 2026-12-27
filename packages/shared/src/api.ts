@@ -232,6 +232,8 @@ export const searchResultSchema = z.object({
   url: z.string().nullable(),
   /** Where a click should go: `url`, or the right moment of a video. Null for a note. */
   openUrl: z.string().nullable(),
+  /** The second of the video that `openUrl` starts at. Null if it starts at the beginning. */
+  moment: z.number().nullable(),
   site: z.string().nullable(),
   source: sourceTypeSchema,
   tags: z.array(z.string()),
