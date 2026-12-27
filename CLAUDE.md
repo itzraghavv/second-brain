@@ -5,7 +5,7 @@
   "Built so far" table and the PR map.
 - Work follows the 17 draft PRs in that file. Each PR description names its
   requirement IDs and its "Done when" test.
-- Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+- Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, then `pnpm check:bundles`.
 - Development happens on Windows without Docker. Keep scripts cross-platform and
   use the hosted Supabase dev project, not the local stack.
 - Change the database only through files in `supabase/migrations`.

@@ -16,6 +16,8 @@
     "test": "vitest run",
     "test:db": "vitest run --config vitest.db.config.ts",
     "worker:dev": "node scripts/worker-dev.mjs",
+    "check:bundles": "node scripts/check-bundles.mjs",
+    "check:deploy": "node scripts/check-deploy.mjs",
     "eval": "jiti eval/src/run.ts",
     "eval:sample": "jiti eval/src/sample.ts",
     "eval:add": "jiti eval/src/add.ts",

@@ -3,24 +3,24 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 15, re-ranking and varied results
+**Last updated:** PR 17, launch preparation
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                                                                                                                                                                                                                                                     |
-| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
-| `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                            |
-| `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                   |
-| `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                                      |
-| `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                         |
-| `eval`            | Started | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                          |
-| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                                     |
+| Part              | State    | What is there now                                                                                                                                                                                                                                                                                                                     |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started  | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
+| `apps/extension`  | Started  | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                            |
+| `packages/shared` | Started  | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                   |
+| `packages/core`   | Started  | The URL canonicalizer, the chunker, the OpenAI embedding adapter, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                                      |
+| `supabase`        | Built    | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                         |
+| `eval`            | Started  | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                          |
+| CI                | Built    | Lint, typecheck, tests, build and a search for server secrets in the bundles on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                         |
+| Production        | Prepared | The deploy settings, a check for a deployed app, and the steps in [LAUNCH.md](LAUNCH.md). **Nothing is deployed yet.**                                                                                                                                                                                                                |
 
-Everything below this line describes the **planned** design unless the table above
-says it is built.
+Everything below is built, except where a heading or the table above says otherwise.
 
-## The whole system (planned)
+## The whole system
 
 ```mermaid
 flowchart LR
@@ -618,6 +618,33 @@ flowchart LR
   lambda (0.5, 0.7, 0.9, on `hybrid_rerank_mmr`). They are scored but not timed.
 - **Choosing the default preset** is still open. [eval/README.md](../eval/README.md) has the steps.
 
+## Production (prepared, not deployed)
+
+[LAUNCH.md](LAUNCH.md) has the steps, the launch checklist and the queries that measure it.
+
+```mermaid
+flowchart LR
+  main[main branch] -->|every push| vercel[Vercel, Mumbai]
+  repo[supabase/migrations] -->|by hand: db push --remote| db[(sb-prod, Mumbai)]
+  vercel <--> db
+  db -->|every minute, if work is due| vercel
+  build[Extension build with WXT_APP_URL] --> chrome[Loaded unpacked in Chrome]
+  chrome --> vercel
+```
+
+- **Two Supabase projects:** `sb-dev` for development and tests, `sb-prod` for real saves. The repo
+  stays linked to dev, and a push to production names its project.
+- **`apps/web/vercel.json`** puts the functions next to the database, and installs only what the web
+  app needs.
+- **Migrations aren't part of a deploy.** When a change needs both, push the migration first.
+- **`pnpm check:bundles`** searches the web app's scripts and ready-made pages, and the extension, for
+  the names and values of the server secrets and for anything shaped like a key. CI builds with
+  made-up secrets, so a value that a bundler copied in is found too. It can't see what a page
+  puts in its answer while the app runs; `server-only` and reviews guard that. **Add every new
+  server secret to its list.**
+- **`pnpm check:deploy <address>`** checks a deployed app from the outside: what is open, what is
+  closed, that the database answers, and the region.
+
 ## Where code goes
 
 | Folder            | Holds                                            | May import           |
@@ -628,6 +655,7 @@ flowchart LR
 | `packages/shared` | Types, zod schemas, API client                   | nothing in this repo |
 | `eval`            | Queries, labels, eval runner, results            | `core`, `shared`     |
 | `supabase`        | Migrations, SQL functions and their tests        | `shared` (tests)     |
+| `scripts`         | Command-line helpers for development and launch  | nothing in this repo |
 
 `core` exists so the web app and the eval run the same search code. The packages
 ship TypeScript source with no build step; Next.js and WXT compile it.
@@ -664,28 +692,30 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | Search falls back to words only if the query can't be embedded              | A weaker search beats an error                                                                   |
 | Labels are graded in private files, and published per query                 | Addresses of personal saves stay out of git, and the scores still match what is committed        |
 | `jiti` runs the eval scripts                                                | They import TypeScript from `packages`. It was already installed as a part of ESLint             |
+| Production keys are set for Vercel's production only                        | A preview of an unfinished branch can't change real saves                                        |
+| Vercel installs with Corepack                                               | Its docs only promise pnpm 9 or 10 for our lock file, and the repo pins 12                       |
 | v1 kept as the branch `v1-legacy`                                           | Full rewrite in the same repo without losing the old code                                        |
 | A random `claim_id` per claim, not the `attempts` count                     | Saving a page again resets `attempts`, so an old worker could match a newer claim                |
 | A revoked token can't be un-revoked, enforced by a trigger                  | A signed-in user may edit their tokens, and revoking has to be final                             |
 
 ## PR map
 
-| PR  | Delivers                                                  | State     |
-| --- | --------------------------------------------------------- | --------- |
-| 1   | `v1-legacy` branch, repo layout, CI                       | Merged    |
-| 2   | Supabase projects, first migration, data-isolation tests  | In review |
-| 3   | Sign-in and protected layout                              | In review |
-| 4   | URL canonicalizer, items API, list page, notes            | In review |
-| 5   | Extension tokens and Connect page                         | In review |
-| 6   | Extension popup, page capture, right-click menu, shortcut | In review |
-| 7   | Bookmark import                                           | In review |
-| 8   | Chunker and embeddings                                    | In review |
-| 9   | Worker, web extraction, retries, Failed tab               | In review |
-| 10  | X post capture                                            | In review |
-| 11  | YouTube extraction                                        | In review |
-| 12  | Hybrid search pipeline and API                            | In review |
-| 13  | Search page, ⌘K palette, filters, debug panel             | In review |
-| 14  | Eval metrics, labeling tools, 50 queries                  | In review |
-| 15  | Re-ranking, MMR, production preset                        | In review |
-| 16  | Related saves                                             | In review |
-| 17  | Production deploy, README, demo video                     | Planned   |
+| PR  | Delivers                                                                                            | State     |
+| --- | --------------------------------------------------------------------------------------------------- | --------- |
+| 1   | `v1-legacy` branch, repo layout, CI                                                                 | Merged    |
+| 2   | Supabase projects, first migration, data-isolation tests                                            | In review |
+| 3   | Sign-in and protected layout                                                                        | In review |
+| 4   | URL canonicalizer, items API, list page, notes                                                      | In review |
+| 5   | Extension tokens and Connect page                                                                   | In review |
+| 6   | Extension popup, page capture, right-click menu, shortcut                                           | In review |
+| 7   | Bookmark import                                                                                     | In review |
+| 8   | Chunker and embeddings                                                                              | In review |
+| 9   | Worker, web extraction, retries, Failed tab                                                         | In review |
+| 10  | X post capture                                                                                      | In review |
+| 11  | YouTube extraction                                                                                  | In review |
+| 12  | Hybrid search pipeline and API                                                                      | In review |
+| 13  | Search page, ⌘K palette, filters, debug panel                                                       | In review |
+| 14  | Eval metrics, labeling tools, 50 queries                                                            | In review |
+| 15  | Re-ranking, MMR, production preset                                                                  | In review |
+| 16  | Related saves                                                                                       | In review |
+| 17  | Launch preparation: deploy settings and steps, README, checks. The deploy, results and video follow | In review |
