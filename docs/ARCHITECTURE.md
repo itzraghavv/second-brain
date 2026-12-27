@@ -3,19 +3,19 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 1, repo layout
+**Last updated:** PR 2, database schema
 
 ## Built so far
 
-| Part              | State   | What is there now                                                                                          |
-| ----------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Starter | Next.js app with one placeholder page. No API, no sign-in.                                                 |
-| `apps/extension`  | Starter | WXT Chrome extension that builds and shows a placeholder popup. Saves nothing and asks for no permissions. |
-| `packages/shared` | Started | Zod schemas for a save's source and status.                                                                |
-| `packages/core`   | Empty   | Package only.                                                                                              |
-| `supabase`        | Empty   | CLI config only. No projects linked, no migrations.                                                        |
-| `eval`            | Empty   | Package only.                                                                                              |
-| CI                | Built   | Lint, typecheck, tests and build on each PR.                                                               |
+| Part              | State   | What is there now                                                                                                                 |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Starter | Next.js app with one placeholder page. No API, no sign-in.                                                                        |
+| `apps/extension`  | Starter | WXT Chrome extension that builds and shows a placeholder popup. Saves nothing and asks for no permissions.                        |
+| `packages/shared` | Started | Zod schemas for a save's source and status, and the database types generated from the schema.                                     |
+| `packages/core`   | Empty   | Package only.                                                                                                                     |
+| `supabase`        | Built   | First migration: four tables, row-level security, worker and search functions. Tests for all of it. Nothing calls it yet.         |
+| `eval`            | Empty   | Package only.                                                                                                                     |
+| CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests. |
 
 Everything below this line describes the **planned** design unless the table above
 says it is built.
@@ -75,6 +75,40 @@ stateDiagram-v2
 Each stage can be switched off by a preset. The eval compares the presets, and the
 winner becomes the default.
 
+## Database (built)
+
+Everything is in `supabase/migrations`. Change it only by adding a migration.
+
+| Table        | One row is                           | A signed-in user can                      |
+| ------------ | ------------------------------------ | ----------------------------------------- |
+| `items`      | A save, and its processing job       | Do anything with their own                |
+| `chunks`     | A searchable piece of a save's text  | Read their own; only the worker writes    |
+| `search_log` | A search and the result clicked      | Read, add and update their own            |
+| `api_tokens` | An extension token, stored as a hash | List, rename and revoke, never see hashes |
+
+| Function         | Does                                                                     | Who can run it          |
+| ---------------- | ------------------------------------------------------------------------ | ----------------------- |
+| `claim_items`    | Leases due items to a worker, each with a new `claim_id`                 | Worker only             |
+| `replace_chunks` | Swaps an item's chunks and marks it ready, if the claim is still current | Worker only             |
+| `hybrid_search`  | Returns keyword and vector matches with their ranks                      | Signed-in users, worker |
+| `related_items`  | Returns the items closest to one item                                    | Signed-in users, worker |
+
+**Claims.** Two workers never hold the same item at once, but an item can be claimed again
+when its lease runs out, so it may be processed more than once. Each claim gets its own
+`claim_id`, and only the latest one can finish the item: `replace_chunks` returns false and
+changes nothing for an older one. Anything else the worker writes to an item must check
+`claim_id` too.
+
+**Two ways in.** The publishable key acts as the signed-in user, and row-level
+security limits it to their rows. The secret key skips row-level security, so server
+code that uses it must filter by `user_id` itself.
+
+`pnpm test:db` creates two throwaway users and checks that neither can reach the
+other's data. It runs against whatever database `apps/web/.env.local` points to, and
+deletes the users afterwards. Variables that are already set in the shell win over that
+file, so check where they point first. On a local database the tests also claim whatever is
+in the queue.
+
 ## Where code goes
 
 | Folder            | Holds                                            | May import           |
@@ -84,31 +118,36 @@ winner becomes the default.
 | `packages/core`   | Canonicalizer, chunker, search pipeline, metrics | `shared`             |
 | `packages/shared` | Types, zod schemas, API client                   | nothing in this repo |
 | `eval`            | Queries, labels, eval runner, results            | `core`, `shared`     |
-| `supabase`        | Migrations and SQL functions                     | –                    |
+| `supabase`        | Migrations, SQL functions and their tests        | `shared` (tests)     |
 
 `core` exists so the web app and the eval run the same search code. The packages
 ship TypeScript source with no build step; Next.js and WXT compile it.
 
 ## Decisions
 
-| Decision                                                                | Why                                                                             |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Supabase for database, auth, search, queue and schedule                 | One service, and row-level security covers all data                             |
-| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`   | No extra service; a crashed job is picked up again when its lease expires       |
-| Rank fusion in TypeScript, not SQL                                      | The eval can change settings without a migration                                |
-| OpenAI `text-embedding-3-small`, 1536 dimensions                        | Good quality at low cost; sits behind an interface so it can be swapped         |
-| Voyage for re-ranking                                                   | Its free allowance covers repeated eval runs                                    |
-| Extension signs in with a revocable token                               | Simpler than sharing a login session with an extension; only the hash is stored |
-| Only allow-listed emails can sign up in production                      | Strangers can't spend the API budget                                            |
-| Saving a page again adds the new note or selection to the existing save | Nothing the user typed is lost                                                  |
-| v1 kept as the branch `v1-legacy`                                       | Full rewrite in the same repo without losing the old code                       |
+| Decision                                                                | Why                                                                                       |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Supabase for database, auth, search, queue and schedule                 | One service, and row-level security covers all data                                       |
+| `items` rows are the job queue, claimed with `FOR UPDATE SKIP LOCKED`   | No extra service; a crashed job is picked up again when its lease expires                 |
+| Database functions run with the caller's rights, not their owner's      | Row-level security still applies when a signed-in user calls them                         |
+| Saving again during processing leaves the item `queued`                 | `replace_chunks` only marks a `processing` item ready, so the new text is still processed |
+| A random `claim_id` per claim, not the `attempts` count                 | Saving a page again resets `attempts`, so an old worker could match a newer claim         |
+| A revoked token can't be un-revoked, enforced by a trigger              | A signed-in user may edit their tokens, and revoking has to be final                      |
+| Supabase's new publishable and secret keys                              | The older `anon` and `service_role` keys are being retired                                |
+| Rank fusion in TypeScript, not SQL                                      | The eval can change settings without a migration                                          |
+| OpenAI `text-embedding-3-small`, 1536 dimensions                        | Good quality at low cost; sits behind an interface so it can be swapped                   |
+| Voyage for re-ranking                                                   | Its free allowance covers repeated eval runs                                              |
+| Extension signs in with a revocable token                               | Simpler than sharing a login session with an extension; only the hash is stored           |
+| Only allow-listed emails can sign up in production                      | Strangers can't spend the API budget                                                      |
+| Saving a page again adds the new note or selection to the existing save | Nothing the user typed is lost                                                            |
+| v1 kept as the branch `v1-legacy`                                       | Full rewrite in the same repo without losing the old code                                 |
 
 ## PR map
 
 | PR  | Delivers                                                  | State     |
 | --- | --------------------------------------------------------- | --------- |
 | 1   | `v1-legacy` branch, repo layout, CI                       | In review |
-| 2   | Supabase projects, first migration, data-isolation tests  | Planned   |
+| 2   | Supabase projects, first migration, data-isolation tests  | In review |
 | 3   | Sign-in and protected layout                              | Planned   |
 | 4   | URL canonicalizer, items API, list page, notes            | Planned   |
 | 5   | Extension tokens and Connect page                         | Planned   |
