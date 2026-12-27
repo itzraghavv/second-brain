@@ -150,6 +150,16 @@ it("gets by with either of the public details", async () => {
   });
 });
 
+it("finds the description on a page whose player asks for a login", async () => {
+  const watch =
+    '<title> - YouTube</title><script>var x = {"playabilityStatus":{"status":"LOGIN_REQUIRED"},' +
+    '"attributedDescription":{"content":"How pools\\nwork.","commandRuns":[]}};</script>';
+  expect(await read({ embed, watch })).toMatchObject({
+    title: "Pooling explained",
+    description: "How pools\nwork.",
+  });
+});
+
 it("gives up on a video that is gone, but not when YouTube is busy", async () => {
   await expect(read({ watch: "<title>- YouTube</title>" })).rejects.toThrow(
     new PermanentError("The video is private or no longer exists."),

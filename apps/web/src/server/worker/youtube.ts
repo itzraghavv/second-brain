@@ -200,7 +200,12 @@ function readWatchPage({ body }: FetchedPage) {
   };
   return {
     title: cleanLine(find('"videoDetails":\\{"videoId":"[\\w-]+","title":')),
-    description: cleanText(find('"shortDescription":') ?? ""),
+    description: cleanText(
+      find('"shortDescription":') ??
+        // Below the video, which is there even if the player asks for a login.
+        find('"attributedDescription":\\{"content":') ??
+        "",
+    ),
   };
 }
 
