@@ -3,7 +3,7 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 18, fixes from the review
+**Last updated:** PR 19, free embeddings with Gemini
 
 ## Built so far
 
@@ -12,7 +12,7 @@ Every PR that changes the system updates this file.
 | `apps/web`        | Started  | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
 | `apps/extension`  | Started  | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                            |
 | `packages/shared` | Started  | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                   |
-| `packages/core`   | Started  | The URL canonicalizer, the chunker, the OpenAI embedding adapter, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                                      |
+| `packages/core`   | Started  | The URL canonicalizer, the chunker, the Gemini and OpenAI embedding adapters, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                          |
 | `supabase`        | Built    | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                         |
 | `eval`            | Started  | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                          |
 | CI                | Built    | Lint, typecheck, tests, build and a search for server secrets in the bundles on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                         |
@@ -35,7 +35,7 @@ flowchart LR
   api -->|right after a save| worker
   worker -->|claim, then write chunks| db
   worker --> pages[Web pages, X, YouTube]
-  worker --> embed[OpenAI embeddings]
+  worker --> embed[Gemini or OpenAI embeddings]
   api -->|hybrid search| db
   api --> embed
   api --> rerank[Voyage re-ranker]
@@ -50,7 +50,7 @@ flowchart LR
 3. The worker claims rows, gets the text, splits it into chunks of about 400
    tokens, embeds them and stores them in `chunks`.
 4. The row becomes `ready`. Temporary errors go back to `queued` with a growing
-   delay, up to 5 attempts. Permanent errors become `failed`. Waiting for OpenAI doesn't
+   delay, up to 5 attempts. Permanent errors become `failed`. Waiting for embeddings doesn't
    count as an attempt.
 
 ```mermaid
@@ -350,9 +350,9 @@ flowchart TD
 | Page gone, refused, too large, not a web page, or empty | `failed` at once. With a note or selection, it becomes `ready` with only those, and `error` says why |
 | Timeout, rate limit, server error                       | `queued` again after 1, 2, 4, then 8 minutes, or longer if the site asks. After 5 attempts, as above |
 | The worker dies                                         | Claimed again when the lease ends (5 minutes). `failed` after 5 attempts                             |
-| OpenAI is down or busy                                  | `queued` for 2 minutes, or longer if it asks, without counting the attempt. This run stops           |
-| Wrong OpenAI key or empty budget                        | `queued` for 10 minutes, without counting the attempt. This run stops                                |
-| No `OPENAI_API_KEY`                                     | Nothing is claimed                                                                                   |
+| Embedding is down or busy                               | `queued` for 2 minutes, or longer if it asks, without counting the attempt. This run stops           |
+| Wrong embedding key or empty budget                     | `queued` for 10 minutes, without counting the attempt. This run stops                                |
+| No embedding key                                        | Nothing is claimed                                                                                   |
 
 - **Safe fetching:** only `http(s)` to public addresses. The check runs when the connection is
   made, on the address that is really used, and again for each redirect. At most 5 redirects,
@@ -425,7 +425,7 @@ sequenceDiagram
 | `/api/items/[id]/related` | GET    | Up to 5 saves, closest first. Can be empty | Yes           |
 
 - **Closeness** is the cosine similarity of the two saves' embeddings, each the average of its
-  chunks. It costs no extra call to OpenAI.
+  chunks. It costs no extra embedding.
 - **The floor:** saves below 0.35 are left out, so an unusual save shows none instead of bad
   ones. `MIN_SIMILARITY` in `src/server/items.ts` is a starting value that has not been tuned on
   real saves. It depends on the embedding model.
@@ -463,15 +463,24 @@ flowchart LR
   text and weighs more in keyword search, so a passage is found by what the page is about.
 - **Token counts** come from `gpt-tokenizer`, with the encoding OpenAI's model uses.
 
-**The embedder** is an interface (`embedder.ts`) with one adapter (`openai-embedder.ts`). It
-sends 96 texts per request and never retries, because the job queue does that. A failure is an
+**The embedder** is an interface (`embedder.ts`) with two adapters. `chooseEmbedder` picks the one
+whose key is set, Gemini's first, for the app, the worker and the eval alike. Vectors of different
+models can't be compared, so after a switch every save has to be processed again (README, "Worker").
+
+| Adapter              | Model                    | Texts per request | Good to know                                                                                               |
+| -------------------- | ------------------------ | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `gemini-embedder.ts` | `gemini-embedding-2`     | 50                | Free, with low limits per minute and day. Marks each text as a search or a document, as the model asks for |
+| `openai-embedder.ts` | `text-embedding-3-small` | 96                | Needs prepaid credit                                                                                       |
+
+Neither retries, because the job queue does that. Gemini's keeps what it finished before a failure, so
+a long text goes on where it stopped, as long as the server process lives. A failure is an
 `EmbeddingError` (a `ServiceError`, like the re-ranker's `RerankError`) whose `kind` says what to do:
 
 | Kind        | Example                           | What the worker does                                |
 | ----------- | --------------------------------- | --------------------------------------------------- |
 | `temporary` | Rate limit, timeout, server error | Queue it again, after `retryAfterMs` if that is set |
 | `setup`     | Wrong key, budget used up         | Stop, and don't blame the save: all would fail      |
-| `input`     | OpenAI refuses this text          | Mark the save failed                                |
+| `input`     | The service refuses this text     | Mark the save failed                                |
 
 ## Search (built)
 
@@ -536,8 +545,8 @@ the winner of a comparison.** That needs the labeled queries; see "Evaluation".
   vectors). `lambda` sets the mix, 0.7 for now. The first result never changes. The stage's time
   includes getting up to 30 vectors from the database.
 - **Without Voyage:** if re-ranking fails, takes over 5 seconds or has no key, the search answers
-  with `hybrid`. As with OpenAI, `preset`, `notice` and the log say so, and the eval stops instead.
-- **Without OpenAI:** if the query can't be embedded within 5 seconds, or there is no key, the
+  with `hybrid`. As with embeddings, `preset`, `notice` and the log say so, and the eval stops instead.
+- **Without embeddings:** if the query can't be embedded within 5 seconds, or there is no key, the
   search uses words only. `preset` and `notice` in the answer say so, and the log has the
   preset that really ran. The pipeline itself throws instead, so the eval can't mix them up.
 - **The keyword list needs every word** of the query, except filler such as "the". A long
@@ -618,7 +627,7 @@ flowchart LR
   A private query is left out whole, because without one of its answers, finding that page would
   count as a mistake.
 - **Scores repeat, times are real:** scores use the query vectors and re-ranker scores
-  kept in `eval/.cache`. Times come from three more passes that call OpenAI and Voyage each time,
+  kept in `eval/.cache`. Times come from three more passes that call the embedding service and Voyage each time,
   with the presets taking turns.
 - **Wrong comparisons are refused:** a run stops if chunks were embedded with another model, or
   if labels changed since they were published.
@@ -682,7 +691,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | Saving again during processing leaves the item `queued`                     | `replace_chunks` only marks a `processing` item ready, so the new text is still processed        |
 | Supabase's new publishable and secret keys                                  | The older `anon` and `service_role` keys are being retired                                       |
 | Rank fusion in TypeScript, not SQL                                          | The eval can change settings without a migration                                                 |
-| OpenAI `text-embedding-3-small`, 1536 dimensions                            | Good quality at low cost; sits behind an interface so it can be swapped                          |
+| Gemini or OpenAI embeddings, both with 1536 dimensions                      | Gemini has a free plan, OpenAI has no daily limit; the same size means no change to the database |
 | `gpt-tokenizer` instead of the plan's `js-tiktoken`                         | Same counts, but over 100 times faster on Chinese or Japanese text, which could stall the worker |
 | Voyage for re-ranking                                                       | Its free allowance covers repeated eval runs                                                     |
 | Our own YouTube requests instead of the plan's transcript library           | The library gives no description, always takes the first language and skips our safe fetching    |
@@ -731,4 +740,5 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 15  | Re-ranking, MMR, production preset                                                                  | Merged    |
 | 16  | Related saves                                                                                       | Merged    |
 | 17  | Launch preparation: deploy settings and steps, README, checks. The deploy, results and video follow | Merged    |
-| 18  | Fixes from the review of PRs 2 to 17                                                                | In review |
+| 18  | Fixes from the review of PRs 2 to 17                                                                | Merged    |
+| 19  | Free embeddings with Gemini                                                                         | In review |

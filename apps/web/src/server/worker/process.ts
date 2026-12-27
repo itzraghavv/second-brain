@@ -168,7 +168,7 @@ async function handleEmbeddingError(
         item,
         db,
         error,
-        "Waiting: OpenAI refused the app's key, or its budget is used up.",
+        "Waiting: the embedding service refused the app's key, or its budget is used up.",
         SETUP_RETRY_MS,
       );
   }

@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { fileURLToPath } from "node:url";
-import { createOpenAIEmbedder, createVoyageReranker } from "@sb/core";
+import {
+  chooseEmbedder,
+  createVoyageReranker,
+  NO_EMBEDDING_KEY,
+} from "@sb/core";
 import type { Database } from "@sb/shared";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { Stop } from "./stop";
@@ -10,10 +14,14 @@ export type Db = SupabaseClient<Database>;
 
 const ENV_FILE = "apps/web/.env.local";
 
-function env(name: string): string {
+function loadEnv() {
   const path = fileURLToPath(new URL(`../../${ENV_FILE}`, import.meta.url));
   // Variables that are already set win.
   if (existsSync(path)) loadEnvFile(path);
+}
+
+function env(name: string): string {
+  loadEnv();
   const value = process.env[name];
   if (!value) throw new Stop(`${name} isn't set. Add it to ${ENV_FILE}.`);
   return value;
@@ -41,8 +49,12 @@ async function onlyUser(db: Db): Promise<string> {
   );
 }
 
-export function openAI() {
-  return createOpenAIEmbedder({ apiKey: env("OPENAI_API_KEY") });
+/** The one the app uses, for queries. */
+export function embedder() {
+  loadEnv();
+  const chosen = chooseEmbedder(process.env, { purpose: "query" });
+  if (!chosen) throw new Stop(`${NO_EMBEDDING_KEY}. Add one to ${ENV_FILE}.`);
+  return chosen;
 }
 
 export function voyage() {

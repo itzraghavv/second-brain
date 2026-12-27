@@ -29,7 +29,7 @@ jobs:
       - run: pnpm test
       # Made-up secrets, so the next step can recognize one that ends up in a bundle.
       - run: |
-          for name in SUPABASE_SECRET_KEY OPENAI_API_KEY RERANK_API_KEY WORKER_SECRET; do
+          for name in SUPABASE_SECRET_KEY GEMINI_API_KEY OPENAI_API_KEY RERANK_API_KEY WORKER_SECRET; do
             echo "$name=made-up-$name-$RANDOM$RANDOM" >> "$GITHUB_ENV"
           done
       - run: pnpm build

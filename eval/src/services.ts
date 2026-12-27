@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Embedder, type Reranker, ServiceError } from "@sb/core";
-import { openAI, voyage } from "./env";
+import { embedder as connectEmbedder, voyage } from "./env";
 import { type EvalFiles, replaceFile } from "./files";
 
 /** The paid services that a search calls. */
@@ -13,7 +13,7 @@ export interface Services {
 
 /** `live` calls the services each time, `cached` only for what it hasn't asked before. */
 export function connectServices(files: EvalFiles) {
-  const live: Services = { embedder: openAI(), reranker: voyage() };
+  const live: Services = { embedder: connectEmbedder(), reranker: voyage() };
   return { live, cached: cacheOnDisk(live, files) };
 }
 

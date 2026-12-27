@@ -4,7 +4,7 @@ A personal search engine for the things I save. Save a page, a post on X or a vi
 then find it again by describing what you remember of it.
 
 > **Status:** built, but not launched. It isn't deployed yet, its search quality hasn't been
-> measured, and OpenAI, Voyage, X and YouTube were only tested through stand-ins. The numbers and a
+> measured, and Gemini, OpenAI, Voyage, X and YouTube were only tested through stand-ins. The numbers and a
 > demo will be added here once they exist. [docs/LAUNCH.md](docs/LAUNCH.md) lists what is left.
 
 ## What it does
@@ -31,9 +31,9 @@ flowchart LR
   cron[pg_cron] -->|every minute| worker
   worker -->|claim a save, store its chunks| db
   worker --> pages[Web pages, X, YouTube]
-  worker --> openai[OpenAI embeddings]
+  worker --> embed[Gemini or OpenAI embeddings]
   api -->|search| db
-  api --> openai
+  api --> embed
   api -.->|if the preset re-ranks| voyage[Voyage re-ranker]
 ```
 
@@ -76,7 +76,8 @@ the method.
   every redirect.
 - **Server keys stay on the server.** CI looks for them in everything a browser can download.
 - **Only listed emails can sign up,** once the hook under [Sign-in](#sign-in) is on.
-- **Your saved text goes to OpenAI** to be embedded, and so do your searches. With re-ranking, the
+- **Your saved text goes to Google or OpenAI**, whichever key you set, to be embedded, and so do
+  your searches. Google may use what it gets on its free plan to improve its products. With re-ranking, the
   best passages also go to Voyage. That includes text from pages you are signed in to, so save those
   only on purpose.
 
@@ -145,13 +146,27 @@ Supabase organization. Use GitHub, or set up your own SMTP server, for anything 
 A background worker reads each save and prepares it for search. Until it has, the save shows
 as **Queued**. Set two values in `apps/web/.env.local`:
 
-- `OPENAI_API_KEY`: a key from [OpenAI](https://platform.openai.com/api-keys).
+- `GEMINI_API_KEY`: a free key from [Google AI Studio](https://aistudio.google.com/apikey). Or
+  `OPENAI_API_KEY`: a key from [OpenAI](https://platform.openai.com/api-keys), which needs prepaid
+  credit.
 - `WORKER_SECRET`: any long random text. This prints one:
   `node -e "console.log(crypto.randomUUID() + crypto.randomUUID())"`
 
 New saves are processed right away. Everything else, such as imported bookmarks and retries,
 waits for `pnpm worker:dev`. A deployed app doesn't need that: the database wakes the worker
 every minute.
+
+Google doesn't publish the limits of its free plan; you can see yours in AI Studio. Users report
+about 100 texts a minute and 1,000 a day, where a long page is several texts and each search is
+one. When they are used up, saves wait as **Queued** and searches look for words only.
+
+Texts embedded by one service can't be compared with those of the other. After switching, run this
+in the Supabase SQL editor to process every save again:
+
+```sql
+update items set status = 'queued', attempts = 0, next_attempt_at = now(), locked_until = null
+where status = 'ready';
+```
 
 YouTube videos are searched by what is said in them. YouTube has no official way to read
 transcripts and sometimes refuses, above all to servers. Those videos are searched by title and
@@ -194,8 +209,8 @@ You can import again at any time: pages you already saved are left as they are.
 ### Search
 
 Press Ctrl+K (⌘K on a Mac) on any page, or open `/search` to filter by source, tag, date and
-whether you opened a save before. Search by meaning needs `OPENAI_API_KEY`; without it, only
-exact words are found.
+whether you opened a save before. Search by meaning needs a Gemini or OpenAI key; without
+one, only exact words are found.
 
 Add `&debug=1` to the address of a search to see where each result ranked in the keyword and
 the vector list, and how long each stage took.

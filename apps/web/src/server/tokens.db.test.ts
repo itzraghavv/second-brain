@@ -265,6 +265,7 @@ describe("A's token and B's data", () => {
   });
 
   it("searches A's saves only, by words and by address", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "");
     vi.stubEnv("OPENAI_API_KEY", "");
     for (const id of [itemA, itemB]) {
       const { error } = await admin.rpc("replace_chunks", {
@@ -420,8 +421,9 @@ describe("the worker route", () => {
     expect((await drain("")).status).toBe(401);
   });
 
-  it("says so when there is no OpenAI key, and claims nothing", async () => {
+  it("says so when there is no embedding key, and claims nothing", async () => {
     vi.stubEnv("WORKER_SECRET", "right");
+    vi.stubEnv("GEMINI_API_KEY", "");
     vi.stubEnv("OPENAI_API_KEY", "");
     const response = await drain("right");
     expect(response.status).toBe(200);
