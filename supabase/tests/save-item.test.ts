@@ -27,6 +27,7 @@ interface Extra {
   p_note?: string;
   p_selection?: string;
   p_captured_text?: string;
+  p_author?: string;
   p_tags?: string[];
 }
 
@@ -166,6 +167,52 @@ describe("save_item", () => {
       const { error } = await db.rpc("save_item", forged);
       expect(error?.code).toBe(PERMISSION_DENIED);
     }
+  });
+});
+
+describe("X posts", () => {
+  const url = "https://x.com/ada/status/123";
+  const savePost = async (extra: Extra = {}) => {
+    const { item_id } = must(
+      await a.db
+        .rpc("save_item", {
+          p_user_id: a.id,
+          p_source: "x",
+          p_url: url,
+          p_canonical_url: "https://x.com/i/status/123",
+          ...extra,
+        })
+        .single(),
+    );
+    return getItem(item_id);
+  };
+
+  it("are degraded until their text comes from the browser", async () => {
+    const link = await savePost();
+    expect(link.metadata).toEqual({ capture: "degraded" });
+    await finish(link.id);
+
+    const captured = await savePost({
+      p_captured_text: "Use a po…",
+      p_author: "Ada (@ada)",
+    });
+    expect(captured).toMatchObject({
+      id: link.id,
+      author: "Ada (@ada)",
+      metadata: {},
+      status: "queued",
+    });
+  });
+
+  it("take a longer capture, but never a shorter one", async () => {
+    const long = "Use a pool, for the whole of it";
+    expect(await savePost({ p_captured_text: long })).toMatchObject({
+      captured_text: long,
+    });
+    expect(await savePost({ p_captured_text: "Use" })).toMatchObject({
+      captured_text: long,
+      author: "Ada (@ada)",
+    });
   });
 });
 

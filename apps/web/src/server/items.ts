@@ -59,6 +59,7 @@ export async function saveItem(
       p_url: input.url,
       p_canonical_url: canonicalUrl ?? undefined,
       p_title: input.title,
+      p_author: input.author,
       p_captured_text: input.capturedText,
       p_selection: input.selection,
       p_note: input.note,

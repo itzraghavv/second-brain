@@ -4,6 +4,7 @@ import { PermanentError, TemporaryError } from "./errors";
 import type { FetchPage } from "./fetch-page";
 import { pageAddress } from "./page-address";
 import { readPage, type PageContent } from "./read-page";
+import { readPost } from "./read-post";
 import { joinTranscript, splitTranscript } from "./transcript";
 import { readVideo } from "./youtube";
 
@@ -41,16 +42,25 @@ export async function extract(
 
   const captured = item.captured_text;
   const videoId = youTubeVideoId(new URL(item.url));
+  const isPost = item.source === "x";
   if (videoId) {
     // What the browser captured is mostly comments and other videos, so it comes last.
     if (item.content_text) return splitTranscript(item.content_text);
   } else {
-    if (captured && captured.length > MIN_CAPTURED) return { text: captured };
+    // The extension picks a post's text out of the page, so a short one is just a short post.
+    if (captured && (isPost || captured.length > MIN_CAPTURED)) {
+      return { text: captured };
+    }
     if (item.content_text) return { text: item.content_text };
   }
 
   try {
     if (videoId) return await extractVideo(item, item.url, videoId, fetchPage);
+    if (isPost) {
+      const post = await readPost(item.url, fetchPage);
+      const canonicalUrl = item.canonical_url ?? item.url;
+      return { text: post.text, page: { ...post, canonicalUrl } };
+    }
     const fetched = await fetchPage(item.url);
     const page = readPage(fetched);
     const canonicalUrl =

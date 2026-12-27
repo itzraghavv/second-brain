@@ -46,10 +46,12 @@ export function requestSave(input: SaveItemInput): Promise<SaveOutcome> {
   return browser.runtime.sendMessage(message);
 }
 
-/** For the background. Only this extension's own pages can send these messages. */
+/** For the background. */
 export function listenForSaves() {
   browser.runtime.onMessage.addListener(
-    (message: SaveMessage, _sender, respond) => {
+    (message: SaveMessage, sender, respond) => {
+      // Our script on x.com could send messages too, and runs next to the site's own code.
+      if (sender.origin !== location.origin) return;
       if (message?.type !== "save") return;
       void save(message.input).then(respond);
       return true; // Keeps the channel open until respond is called.
