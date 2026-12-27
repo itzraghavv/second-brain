@@ -2,8 +2,8 @@
 
 Save anything in one click, then find it again by describing it.
 
-Version 2 is a full rewrite and is in progress: the repo layout and
-database are in place, and no product features are built yet.
+Version 2 is a full rewrite and is in progress: you can sign in, but
+not save anything yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the
@@ -44,6 +44,22 @@ The database is hosted on Supabase, so Docker isn't needed. To set up a new proj
 
 To change the schema, run `pnpm supabase migration new <name>`, write the SQL, then
 run `pnpm db:push` and `pnpm db:types`. Don't edit tables in the dashboard.
+
+## Sign-in
+
+In the Supabase dashboard, for each project:
+
+1. **Authentication > URL Configuration:** set the site URL to the app's address and add
+   `<address>/**` to the redirect URLs. For development that is `http://localhost:3000`.
+2. **Authentication > Sign In / Providers > GitHub:** turn it on with the ID and secret of a
+   [GitHub OAuth app](https://github.com/settings/applications/new) whose callback URL is
+   `https://<project-ref>.supabase.co/auth/v1/callback`. Magic links work without this.
+3. **Production only:** add your email to the `allowed_emails` table in lower case, then
+   turn on **Authentication > Hooks > Before User Created** with the Postgres function
+   `require_allowed_email`. Without the hook, anyone can sign up.
+
+Supabase's built-in email service sends two messages an hour, and only to members of your
+Supabase organization. Use GitHub, or set up your own SMTP server, for anything more.
 
 ## Checks
 

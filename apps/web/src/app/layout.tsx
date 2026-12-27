@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Second Brain",
+  title: { default: "Second Brain", template: "%s · Second Brain" },
   description:
     "Save anything in one click, then find it again by describing it.",
 };
