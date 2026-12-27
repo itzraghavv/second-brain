@@ -42,6 +42,19 @@ export default function SettingsPage() {
         </div>
         <CreateTokenForm />
       </section>
+      <section aria-labelledby="bookmarks" className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h2 id="bookmarks" className="text-xl font-semibold tracking-tight">
+            Bookmarks
+          </h2>
+          <Link href="/import" className="button button-secondary">
+            Import bookmarks
+          </Link>
+        </div>
+        <p className="text-muted">
+          Bring in the bookmarks you already have in your browser.
+        </p>
+      </section>
     </div>
   );
 }

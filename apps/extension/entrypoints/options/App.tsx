@@ -7,6 +7,7 @@ import {
   openConnectPage,
   type Connection,
 } from "../../lib/connection";
+import { ImportBookmarks } from "./ImportBookmarks";
 
 export default function App() {
   // Undefined until it has been read.
@@ -22,7 +23,10 @@ export default function App() {
     <main>
       <h1>Second Brain</h1>
       {current?.status === "connected" ? (
-        <Connected />
+        <>
+          <Connected />
+          <ImportBookmarks />
+        </>
       ) : (
         <NotConnected refused={current?.status === "refused"} />
       )}
