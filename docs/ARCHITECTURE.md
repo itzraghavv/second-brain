@@ -3,7 +3,7 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 10, X post capture
+**Last updated:** PR 14, search evaluation
 
 ## Built so far
 
@@ -12,9 +12,9 @@ Every PR that changes the system updates this file.
 | `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and the search API (no search page yet). |
 | `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                             |
 | `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                    |
-| `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter and the search pipeline.                                                                                                                                                                                                                                              |
+| `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter, the search pipeline and the evaluation metrics.                                                                                                                                                                                                                      |
 | `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                          |
-| `eval`            | Empty   | Package only.                                                                                                                                                                                                                                                                                                                          |
+| `eval`            | Started | Tools to write queries, label results and score keyword, vector and hybrid search. No queries, labels or results yet.                                                                                                                                                                                                                  |
 | CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                                      |
 
 Everything below this line describes the **planned** design unless the table above
@@ -513,6 +513,37 @@ flowchart LR
   it gets too slow, `hybrid_search` needs rewriting so that Postgres plans without unused filters.
 - **Videos** open at the matching moment if the chunk has `metadata.t_start`.
 
+## Evaluation (built, no queries yet)
+
+`eval` measures the search above on the owner's own saves. [eval/README.md](../eval/README.md)
+says how to use it and what the numbers mean. The queries and labels don't exist yet, because
+only the owner can write them.
+
+```mermaid
+flowchart LR
+  add[eval:add] --> private[(eval/private, not in git)]
+  sample[eval:sample] --> private
+  private --> pool[eval:pool: top 10 of every preset] --> label[eval:label: grade 0 to 3] --> private
+  private --> publish[eval:publish: may it be public?] --> files[(queries.jsonl, qrels.jsonl)]
+  files --> run[pnpm eval] --> results[results.md]
+```
+
+- **Same code as the app:** the tools call `search()` from `packages/core`, with the secret key
+  and one user's id. The formulas are in `packages/core/src/metrics.ts`.
+- **Labels name a save by its canonical address,** or `note:<id>` for a note, so they survive
+  processing or saving it again. If a save was merged into another, its label follows. A label
+  whose save is gone doesn't count, and the report says how many there are.
+- **Privacy:** the tools work on `eval/private`. Only `eval:publish` writes the committed files,
+  and only with queries the owner said yes to, seeing all their answers. A new answer asks again.
+  A private query is left out whole, because without one of its answers, finding that page would
+  count as a mistake.
+- **Scores repeat, times are real:** scores use query vectors kept in `eval/.cache`. Times come
+  from three more passes that call OpenAI each time, with the presets taking turns.
+- **Wrong comparisons are refused:** a run stops if chunks were embedded with another model, or
+  if labels changed since they were published.
+- **To compare something new,** add it to `CONFIGS` in `eval/src/run.ts`. If it is a preset,
+  `eval:pool` picks it up by itself. The first config is the one others are compared with.
+
 ## Where code goes
 
 | Folder            | Holds                                            | May import           |
@@ -554,6 +585,8 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | Importing a page that was saved before changes nothing                      | An import can be repeated, or continued after an error                                           |
 | Bookmark folders become tags, except the browser's own top folders          | It is the only sorting the user did, and the tag filter can use it                               |
 | Search falls back to words only if the query can't be embedded              | A weaker search beats an error                                                                   |
+| Labels are graded in private files, and published per query                 | Addresses of personal saves stay out of git, and the scores still match what is committed        |
+| `jiti` runs the eval scripts                                                | They import TypeScript from `packages`. It was already installed as a part of ESLint             |
 | v1 kept as the branch `v1-legacy`                                           | Full rewrite in the same repo without losing the old code                                        |
 | A random `claim_id` per claim, not the `attempts` count                     | Saving a page again resets `attempts`, so an old worker could match a newer claim                |
 | A revoked token can't be un-revoked, enforced by a trigger                  | A signed-in user may edit their tokens, and revoking has to be final                             |
@@ -575,7 +608,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 11  | YouTube extraction                                        | In review |
 | 12  | Hybrid search pipeline and API                            | In review |
 | 13  | Search page, ⌘K palette, filters, debug panel             | Planned   |
-| 14  | Eval metrics, labeling tools, 50 queries                  | Planned   |
+| 14  | Eval metrics, labeling tools, 50 queries                  | In review |
 | 15  | Re-ranking, MMR, production preset                        | Planned   |
 | 16  | Related saves                                             | In review |
 | 17  | Production deploy, README, demo video                     | Planned   |

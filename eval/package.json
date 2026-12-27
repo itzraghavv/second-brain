@@ -2,5 +2,14 @@
   "name": "@sb/eval",
   "version": "0.0.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@sb/core": "workspace:*",
+    "@sb/shared": "workspace:*",
+    "@supabase/supabase-js": "2.121.0",
+    "zod": "^4.6.7"
+  }
 }

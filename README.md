@@ -137,6 +137,12 @@ There is no search page yet. While signed in, open
 `http://localhost:3000/api/search?q=your+search&debug=1` to see the results as JSON. Search by
 meaning needs `OPENAI_API_KEY`; without it, only exact words are found.
 
+## Evaluation
+
+`pnpm eval` scores keyword, vector and hybrid search on labeled queries over real saves, and
+writes [eval/results.md](eval/results.md). There are no queries yet:
+[eval/README.md](eval/README.md) says how to write and label them.
+
 ## Checks
 
 ```bash
