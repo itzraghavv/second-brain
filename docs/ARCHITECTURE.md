@@ -3,7 +3,7 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 13, search page and palette
+**Last updated:** PR 15, re-ranking and varied results
 
 ## Built so far
 
@@ -12,9 +12,9 @@ Every PR that changes the system updates this file.
 | `apps/web`        | Started | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
 | `apps/extension`  | Started | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                            |
 | `packages/shared` | Started | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                   |
-| `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter, the search pipeline and the evaluation metrics.                                                                                                                                                                                                                     |
+| `packages/core`   | Started | The URL canonicalizer, the chunker, the OpenAI embedding adapter, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                                      |
 | `supabase`        | Built   | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                         |
-| `eval`            | Started | Tools to write queries, label results and score keyword, vector and hybrid search. No queries, labels or results yet.                                                                                                                                                                                                                 |
+| `eval`            | Started | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                          |
 | CI                | Built   | Lint, typecheck, tests and build on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                                     |
 
 Everything below this line describes the **planned** design unless the table above
@@ -65,7 +65,8 @@ stateDiagram-v2
 
 ### Life of a search
 
-Step 4 and MMR (in step 5) are planned (PR 15). The rest is built; see "Search" below.
+All of it is built; see "Search" below. Step 4, and MMR in step 5, only run in presets that
+ask for them, and the app's default doesn't yet.
 
 1. Embed the query.
 2. One SQL function returns the best keyword matches (`tsvector`) and the best
@@ -453,7 +454,7 @@ flowchart LR
 
 **The embedder** is an interface (`embedder.ts`) with one adapter (`openai-embedder.ts`). It
 sends 96 texts per request and never retries, because the job queue does that. A failure is an
-`EmbeddingError` whose `kind` says what to do:
+`EmbeddingError` (a `ServiceError`, like the re-ranker's `RerankError`) whose `kind` says what to do:
 
 | Kind        | Example                           | What the worker does                                |
 | ----------- | --------------------------------- | --------------------------------------------------- |
@@ -473,7 +474,8 @@ flowchart LR
   url -->|found| out[Results]
   url -->|not saved| embed
   q --> embed[Embed the query] --> sql[hybrid_search: 50 chunks by words, 50 by meaning]
-  sql --> rrf[Merge by rank] --> group[Best chunk per save, top 10] --> passage[Cut and mark the passage] --> out
+  sql --> rrf[Merge by rank] --> rerank[Re-rank the top 30, by preset] --> group[Best chunk per save]
+  group --> mmr[Vary the results, by preset] --> passage[Top 10: cut and mark the passage] --> out
   out --> log[(search_log)]
 ```
 
@@ -481,20 +483,32 @@ flowchart LR
 | ------------- | ------ | --------------------------------------- | ------------- |
 | `/api/search` | GET    | Searches the caller's saves and logs it | Yes           |
 
-| Parameter         | Means                                                                         |
-| ----------------- | ----------------------------------------------------------------------------- |
-| `q`               | The search, up to 500 characters                                              |
-| `sources`, `tags` | Repeat for several: `tags=a&tags=b`. A save needs one of the sources and tags |
-| `from`, `to`      | Saved at or after `from`, and before `to`. Dates with a time and zone         |
-| `opened`          | `true` or `false`                                                             |
-| `preset`          | `keyword`, `vector` or `hybrid` (the default)                                 |
-| `debug=1`         | Adds each result's rank in both lists and its merged score                    |
+| Parameter         | Means                                                                             |
+| ----------------- | --------------------------------------------------------------------------------- |
+| `q`               | The search, up to 500 characters                                                  |
+| `sources`, `tags` | Repeat for several: `tags=a&tags=b`. A save needs one of the sources and tags     |
+| `from`, `to`      | Saved at or after `from`, and before `to`. Dates with a time and zone             |
+| `opened`          | `true` or `false`                                                                 |
+| `preset`          | One of the presets below. The default is `hybrid`                                 |
+| `debug=1`         | Adds each result's rank in both lists, its merged score and the re-ranker's score |
+
+| Preset              | Lists   | Re-ranks | Varies the results |
+| ------------------- | ------- | -------- | ------------------ |
+| `keyword`           | Words   | No       | No                 |
+| `vector`            | Meaning | No       | No                 |
+| `hybrid`            | Both    | No       | No                 |
+| `hybrid_rerank`     | Both    | Yes      | No                 |
+| `hybrid_rerank_mmr` | Both    | Yes      | Yes                |
+
+`DEFAULT_PRESET` in `config.ts` says which one the app uses. **`hybrid` is a placeholder, not
+the winner of a comparison.** That needs the labeled queries; see "Evaluation".
 
 | File                 | Does                                                                         |
 | -------------------- | ---------------------------------------------------------------------------- |
 | `config.ts`          | The settings of a search, and the presets that name them                     |
 | `index.ts`           | Runs the stages and times each one                                           |
 | `rank.ts`            | Merges the lists by rank, and keeps the best chunk of each save              |
+| `mmr.ts`             | Picks varied results                                                         |
 | `passage.ts`         | Picks about 280 characters around the query's words, and says where they are |
 | `embedding-cache.ts` | Remembers the vectors of the last 500 queries                                |
 
@@ -502,6 +516,16 @@ flowchart LR
   about the save's other chunks.
 - **Marked words** come from a simple rule for word endings, so they can differ slightly from
   what Postgres matched. A passage found only by meaning often has none.
+- **Re-ranking:** Voyage's `rerank-3` reads the query next to each of the best 30 chunks, with
+  their context, and scores them. That can also change which passage a save shows. The other
+  chunks stay behind these 30, so there are 10 results even if a few saves have most of them.
+  Voyage is behind the interface in `reranker.ts`, with one adapter, `voyage-reranker.ts`.
+- **Varied results (MMR):** results are picked one by one. Each pick has the best mix of a good
+  match (stretched to 0..1) and little likeness to the earlier picks (cosine of the saves'
+  vectors). `lambda` sets the mix, 0.7 for now. The first result never changes. The stage's time
+  includes getting up to 30 vectors from the database.
+- **Without Voyage:** if re-ranking fails, takes over 5 seconds or has no key, the search answers
+  with `hybrid`. As with OpenAI, `preset`, `notice` and the log say so, and the eval stops instead.
 - **Without OpenAI:** if the query can't be embedded within 5 seconds, or there is no key, the
   search uses words only. `preset` and `notice` in the answer say so, and the log has the
   preset that really ran. The pipeline itself throws instead, so the eval can't mix them up.
@@ -568,7 +592,7 @@ only the owner can write them.
 flowchart LR
   add[eval:add] --> private[(eval/private, not in git)]
   sample[eval:sample] --> private
-  private --> pool[eval:pool: top 10 of every preset] --> label[eval:label: grade 0 to 3] --> private
+  private --> pool[eval:pool: top 10 of every preset and sweep] --> label[eval:label: grade 0 to 3] --> private
   private --> publish[eval:publish: may it be public?] --> files[(queries.jsonl, qrels.jsonl)]
   files --> run[pnpm eval] --> results[results.md]
 ```
@@ -582,12 +606,17 @@ flowchart LR
   and only with queries the owner said yes to, seeing all their answers. A new answer asks again.
   A private query is left out whole, because without one of its answers, finding that page would
   count as a mistake.
-- **Scores repeat, times are real:** scores use query vectors kept in `eval/.cache`. Times come
-  from three more passes that call OpenAI each time, with the presets taking turns.
+- **Scores repeat, times are real:** scores use the query vectors and re-ranker scores
+  kept in `eval/.cache`. Times come from three more passes that call OpenAI and Voyage each time,
+  with the presets taking turns.
 - **Wrong comparisons are refused:** a run stops if chunks were embedded with another model, or
   if labels changed since they were published.
-- **To compare something new,** add it to `CONFIGS` in `eval/src/run.ts`. If it is a preset,
-  `eval:pool` picks it up by itself. The first config is the one others are compared with.
+- **To compare something new,** add a preset, or a row in `SWEEPS` in `eval/src/configs.ts`.
+  Then pool and label again, because a result without a label counts as wrong. The first config
+  is the one others are compared with.
+- **Sweeps** change one setting at a time: k of the rank fusion (20, 60, 100, on `hybrid`) and
+  lambda (0.5, 0.7, 0.9, on `hybrid_rerank_mmr`). They are scored but not timed.
+- **Choosing the default preset** is still open. [eval/README.md](../eval/README.md) has the steps.
 
 ## Where code goes
 
@@ -629,6 +658,8 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | The extension sends the page's own address, not its `rel=canonical` link    | Pages that change without reloading can keep the previous page's link in place                   |
 | Importing a page that was saved before changes nothing                      | An import can be repeated, or continued after an error                                           |
 | Bookmark folders become tags, except the browser's own top folders          | It is the only sorting the user did, and the tag filter can use it                               |
+| Varied results compare whole saves, not chunks                              | Two saves of one story can match with different passages, and the save's vector is there already |
+| `hybrid` stays the default until the eval has run                           | No preset has been measured, and re-ranking adds a paid call to every search                     |
 | Opening a save goes through our own address                                 | Counts every opening, also in a new tab, without depending on a script in the page               |
 | Search falls back to words only if the query can't be embedded              | A weaker search beats an error                                                                   |
 | Labels are graded in private files, and published per query                 | Addresses of personal saves stay out of git, and the scores still match what is committed        |
@@ -655,6 +686,6 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 12  | Hybrid search pipeline and API                            | In review |
 | 13  | Search page, ⌘K palette, filters, debug panel             | In review |
 | 14  | Eval metrics, labeling tools, 50 queries                  | In review |
-| 15  | Re-ranking, MMR, production preset                        | Planned   |
+| 15  | Re-ranking, MMR, production preset                        | In review |
 | 16  | Related saves                                             | In review |
 | 17  | Production deploy, README, demo video                     | Planned   |

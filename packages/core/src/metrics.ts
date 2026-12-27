@@ -54,7 +54,8 @@ export function intraListSimilarity(vectors: number[][]): number | null {
   return mean(similarities);
 }
 
-function cosine(a: number[], b: number[]): number {
+/** How alike two vectors are: 1 if they point the same way, 0 if they have nothing in common. */
+export function cosine(a: number[], b: number[]): number {
   return dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b));
 }
 

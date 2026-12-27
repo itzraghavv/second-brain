@@ -1,4 +1,9 @@
-import { type Embedder, EmbeddingError } from "@sb/core";
+import {
+  type Embedder,
+  EmbeddingError,
+  type Reranker,
+  RerankError,
+} from "@sb/core";
 import { searchSchema, type SearchInput } from "@sb/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -25,6 +30,17 @@ const embed = vi.fn<Embedder["embed"]>(async (texts) =>
   texts.map((text) => JSON.parse(axisVector(MEANING[text] ?? 1500))),
 );
 const embedder: Embedder = { model: "test", dims: 1536, embed };
+
+// Stands in for Voyage: it likes texts with these words, in this order.
+const LIKED: [string, number][] = [
+  ["croissant", 0.9],
+  ["pastry", 0.8],
+  ["Sourdough", 0.5],
+];
+const rerank = vi.fn<Reranker["rerank"]>(async (_query, texts) =>
+  texts.map((text) => LIKED.find(([word]) => text.includes(word))?.[1] ?? 0.1),
+);
+const reranker: Reranker = { model: "test", rerank };
 
 const ids: Record<string, string> = {};
 
@@ -101,7 +117,7 @@ afterAll(async () => {
 
 function run(input: SearchInput, as = user) {
   const auth: Auth = { userId: as.id, db: as.db, via: "session" };
-  return searchSaves(auth, searchSchema.parse(input), embedder);
+  return searchSaves(auth, searchSchema.parse(input), { embedder, reranker });
 }
 
 async function found(input: SearchInput): Promise<(string | null)[]> {
@@ -156,6 +172,7 @@ describe("searching", () => {
       keywordRank: null,
       vectorRank: 1,
       score: 1 / 61,
+      rerankScore: null,
     });
   });
 
@@ -223,6 +240,73 @@ describe("when the query can't be embedded", () => {
       notice: expect.stringContaining("exact words"),
       results: [{ itemId: ids["pooling"] }],
     });
+  });
+});
+
+describe("re-ranking", () => {
+  it("puts the results in the re-ranker's order, and picks the passage by it", async () => {
+    const { preset, results, timings } = await run({
+      q: "how to bake",
+      preset: "hybrid_rerank",
+      debug: "1",
+    });
+    expect(preset).toBe("hybrid_rerank");
+    expect(results.map((r) => r.itemId)).toEqual([
+      ids["video"],
+      ids["bread"],
+      ids["pooling"],
+    ]);
+    expect(results[0]).toMatchObject({
+      passage: { text: "Now the croissant part." },
+      debug: { rerankScore: 0.9 },
+    });
+    expect(timings.rerank).toBeGreaterThan(0);
+  });
+
+  it("is off unless the preset asks for it", async () => {
+    rerank.mockClear();
+    await run({ q: "how to bake" });
+    expect(rerank).not.toHaveBeenCalled();
+  });
+
+  it("gives the hybrid results if the re-ranker fails, and says so", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    rerank.mockRejectedValueOnce(new RerankError("temporary", "Busy"));
+    const q = "how to bake";
+    const response = await run({ q, preset: "hybrid_rerank_mmr" });
+    log.mockRestore();
+    expect(response).toMatchObject({
+      preset: "hybrid",
+      notice: expect.stringContaining("final order"),
+    });
+    expect(response.results).toEqual((await run({ q })).results);
+  });
+});
+
+describe("varied results", () => {
+  let reader: TestUser;
+  beforeAll(async () => {
+    reader = await createTestUser();
+    // Two saves of one story, and a different one that matches a bit less.
+    await add("story", [{ text: "Sourdough croissant", axis: 1 }], {}, reader);
+    await add("copy", [{ text: "Sourdough croissant", axis: 1 }], {}, reader);
+    await add("different", [{ text: "Sourdough pastry", axis: 7 }], {}, reader);
+    await add("unrelated", [{ text: "Tax forms", axis: 8 }], {}, reader);
+  });
+  afterAll(() => deleteTestUser(reader));
+
+  it("move a copy of an earlier result down, and lose nothing", async () => {
+    const titles = async (preset: SearchInput["preset"]) =>
+      (await run({ q: "sourdough", preset }, reader)).results.map(
+        (result) => result.title,
+      );
+    const plain = await titles("hybrid_rerank");
+    expect(plain.slice(0, 2).sort()).toEqual(["copy", "story"]);
+    expect(plain.slice(2)).toEqual(["different", "unrelated"]);
+
+    const varied = await titles("hybrid_rerank_mmr");
+    expect(varied.slice(0, 2)).toEqual([plain[0], "different"]);
+    expect(varied.toSorted()).toEqual(plain.toSorted());
   });
 });
 

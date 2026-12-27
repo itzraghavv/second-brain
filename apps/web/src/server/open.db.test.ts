@@ -62,7 +62,11 @@ async function add(owner: TestUser, values: Record<string, unknown>) {
 
 async function search(as = user) {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  const response = await searchSaves(auth(as), { q: "pgbouncer" }, embedder);
+  const response = await searchSaves(
+    auth(as),
+    { q: "pgbouncer" },
+    { embedder },
+  );
   log.mockRestore();
   return { ...response, searchId: response.searchId ?? "" };
 }

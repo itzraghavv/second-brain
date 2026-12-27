@@ -99,6 +99,7 @@ export function evalFiles(
     results: join(root, "results.md"),
     runs: join(root, "results"),
     embeddings: join(root, ".cache/embeddings.json"),
+    reranks: join(root, ".cache/reranks.json"),
   };
 }
 export type EvalFiles = ReturnType<typeof evalFiles>;

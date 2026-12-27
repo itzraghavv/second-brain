@@ -1,5 +1,4 @@
 import {
-  type Embedder,
   type Grades,
   intraListSimilarity,
   ndcgAt,
@@ -10,19 +9,15 @@ import {
   type SearchConfig,
 } from "@sb/core";
 import type { SearchTimings } from "@sb/shared";
-import { patiently } from "./embeddings";
+import type { NamedConfig } from "./configs";
 import type { Db } from "./env";
 import type { Label, Query } from "./files";
 import { loadSaves, resolveLabels } from "./saves";
+import { patiently, type Services } from "./services";
 import { Stop } from "./stop";
 
 /** The scores look at this many results. */
 export const TOP = 10;
-
-export interface NamedConfig {
-  name: string;
-  config: SearchConfig;
-}
 
 export interface QueryScore {
   query: Query;
@@ -38,45 +33,53 @@ export interface QueryScore {
 export interface ConfigResult {
   name: string;
   scores: QueryScore[];
+  /** Empty for a sweep, which isn't timed. */
   timings: SearchTimings[];
 }
 
 export interface Evaluation {
-  model: string;
+  embeddingModel: string;
+  rerankModel: string;
   items: number;
   chunks: number;
   configs: ConfigResult[];
+  sweeps: ConfigResult[];
   /** Labels whose save isn't in this database. */
   missing: Label[];
   /** Queries that were left out because none of their relevant saves is there. */
   skipped: Query[];
 }
 
-/** Runs every config on every query, once for the scores and then `passes` times for speed. */
+/**
+ * Runs every config and sweep on every query for the scores. Then runs the configs `passes`
+ * times more for speed.
+ */
 export async function evaluate({
   db,
   userId,
-  embedder,
-  cachedEmbedder,
+  live,
+  cached,
   queries,
   labels,
   configs,
+  sweeps,
   passes,
   onProgress = () => {},
 }: {
   db: Db;
   userId: string;
-  /** For the timed searches, which have to include a real call. */
-  embedder: Embedder;
+  /** For the timed searches, which have to include real calls. */
+  live: Services;
   /** For the scores, which shouldn't change between runs. */
-  cachedEmbedder: Embedder;
+  cached: Services;
   queries: Query[];
   labels: Label[];
   configs: NamedConfig[];
+  sweeps: NamedConfig[];
   passes: number;
   onProgress?: (text: string) => void;
 }): Promise<Evaluation> {
-  await requireModel(db, userId, embedder.model);
+  await requireModel(db, userId, live.embedder.model);
   const saves = await loadSaves(db, userId);
   const { grades, missing } = resolveLabels(labels, saves);
   const answerable = queries.filter(({ id }) =>
@@ -86,17 +89,14 @@ export async function evaluate({
     throw new Stop("None of the queries has a relevant save in this database.");
   }
 
-  const run = (query: Query, config: SearchConfig, using: Embedder) =>
-    patiently(() =>
-      search({ db, embedder: using }, userId, query.query, {}, config),
-    );
+  const run = (query: Query, config: SearchConfig, using: Services) =>
+    patiently(() => search({ db, ...using }, userId, query.query, {}, config));
 
   onProgress(`Scoring ${answerable.length} queries`);
-  const results: ConfigResult[] = [];
-  for (const { name, config } of configs) {
+  async function scoreAll({ name, config }: NamedConfig) {
     const scores: QueryScore[] = [];
     for (const query of answerable) {
-      const { results: found } = await run(query, config, cachedEmbedder);
+      const { results: found } = await run(query, config, cached);
       const ids = found.slice(0, TOP).map(({ itemId }) => itemId);
       scores.push({
         ...score(ids, grades.get(query.id)!),
@@ -104,27 +104,36 @@ export async function evaluate({
         similarity: intraListSimilarity(await itemVectors(db, userId, ids)),
       });
     }
-    results.push({ name, scores, timings: [] });
+    return { name, scores, timings: [] as SearchTimings[] };
   }
+  const results: ConfigResult[] = [];
+  for (const config of configs) results.push(await scoreAll(config));
+  const swept: ConfigResult[] = [];
+  for (const config of sweeps) swept.push(await scoreAll(config));
 
-  // The scoring pass warmed up the database, and this does the same for OpenAI.
-  if (passes > 0) await patiently(() => embedder.embed(["warm up"]));
+  // The scoring pass warmed up the database, and this does the same for the services.
+  if (passes > 0) {
+    await patiently(() => live.embedder.embed(["warm up"]));
+    await patiently(() => live.reranker.rerank("warm up", ["warm up"]));
+  }
   for (let pass = 1; pass <= passes; pass++) {
     onProgress(`Timing, pass ${pass} of ${passes}`);
     for (const query of answerable) {
       // The configs take turns, so that a slow minute doesn't hit only one of them.
       for (const [index, { config }] of configs.entries()) {
-        const { timings } = await run(query, config, embedder);
+        const { timings } = await run(query, config, live);
         results[index]!.timings.push(timings);
       }
     }
   }
 
   return {
-    model: embedder.model,
+    embeddingModel: live.embedder.model,
+    rerankModel: live.reranker.model,
     items: saves.length,
     chunks: await countChunks(db, userId),
     configs: results,
+    sweeps: swept,
     missing,
     skipped: queries.filter((query) => !answerable.includes(query)),
   };

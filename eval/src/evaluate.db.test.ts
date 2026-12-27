@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Embedder, PRESETS } from "@sb/core";
+import { type Embedder, type Reranker } from "@sb/core";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   admin,
@@ -12,10 +12,11 @@ import {
   must,
   type TestUser,
 } from "../../supabase/tests/helpers";
-import { cacheOnDisk } from "./embeddings";
+import { MAIN, SWEEPS } from "./configs";
 import { evaluate } from "./evaluate";
 import type { Label, Query } from "./files";
 import { collectPool } from "./pooling";
+import { cacheOnDisk, type Services } from "./services";
 
 let user: TestUser;
 let other: TestUser;
@@ -27,8 +28,19 @@ const embed = vi.fn<Embedder["embed"]>(async (texts) =>
     JSON.parse(axisVector(text === "handle lots of connections" ? 0 : 9)),
   ),
 );
-const embedder: Embedder = { model: "test", dims: 1536, embed };
-const cachedEmbedder = cacheOnDisk(embedder, join(folder, "embeddings.json"));
+// Stands in for Voyage: prefers texts about bread.
+const rerank = vi.fn<Reranker["rerank"]>(async (_query, texts) =>
+  texts.map((text) => (text.includes("Sourdough") ? 0.9 : 0.1)),
+);
+const live: Services = {
+  embedder: { model: "test", dims: 1536, embed },
+  reranker: { model: "test", rerank },
+};
+const cached = cacheOnDisk(live, {
+  embeddings: join(folder, "embeddings.json"),
+  reranks: join(folder, "reranks.json"),
+});
+const [keyword, vector, , reranked, varied] = MAIN;
 
 const url = (name: string) => `https://example.com/${name}`;
 
@@ -85,14 +97,12 @@ function run(overrides: Partial<Parameters<typeof evaluate>[0]> = {}) {
   return evaluate({
     db: admin,
     userId: user.id,
-    embedder,
-    cachedEmbedder,
+    live,
+    cached,
     queries,
     labels,
-    configs: [
-      { name: "keyword", config: PRESETS.keyword },
-      { name: "vector", config: PRESETS.vector },
-    ],
+    configs: [keyword!, vector!],
+    sweeps: [],
     passes: 2,
     ...overrides,
   });
@@ -102,14 +112,14 @@ it("scores each config on the user's own saves", async () => {
   const { items, chunks, configs, missing, skipped } = await run();
   expect({ items, chunks }).toEqual({ items: 2, chunks: 2 });
 
-  const [keyword, vector] = configs;
+  const [byWords, byMeaning] = configs;
   // No word of the first query is in the save it is after.
-  expect(keyword!.scores).toMatchObject([
+  expect(byWords!.scores).toMatchObject([
     { found: [], recall: 0, ndcg: 0, similarity: null },
     { recall: 1, reciprocalRank: 1, ndcg: 1, similarity: null },
   ]);
-  expect(vector!.scores[0]).toMatchObject({ ndcg: 1, similarity: 0 });
-  expect(vector!.scores[0]!.found).toHaveLength(2);
+  expect(byMeaning!.scores[0]).toMatchObject({ ndcg: 1, similarity: 0 });
+  expect(byMeaning!.scores[0]!.found).toHaveLength(2);
 
   expect(missing).toEqual([labels[2]]);
   expect(skipped).toEqual([queries[2]]);
@@ -127,14 +137,43 @@ it("times real calls, and scores with remembered vectors", async () => {
   expect(embed).toHaveBeenCalledTimes(5);
 });
 
-it("refuses chunks that another model embedded", async () => {
-  const newModel = { ...embedder, model: "newer" };
-  await expect(run({ embedder: newModel })).rejects.toThrow("newer");
+it("scores re-ranked results, and re-ranks for real only when timing", async () => {
+  const configs = [reranked!, varied!];
+  rerank.mockClear();
+  const { configs: scored, sweeps } = await run({
+    configs,
+    sweeps: SWEEPS,
+    passes: 0,
+  });
+  // The stand-in puts bread first, which is wrong for the first query.
+  expect(scored[0]!.scores).toMatchObject([
+    { reciprocalRank: 0.5 },
+    { reciprocalRank: 1 },
+  ]);
+  expect(sweeps.map(({ name }) => name)).toEqual(SWEEPS.map((s) => s.name));
+  // MMR and its sweep reorder the same answer, so there is one call per query.
+  expect(rerank).toHaveBeenCalledTimes(2);
+
+  rerank.mockClear();
+  const { configs: timed } = await run({ configs, sweeps: SWEEPS, passes: 1 });
+  expect(timed.map(({ timings }) => timings.length)).toEqual([2, 2]);
+  // Two queries for each config, plus one call to warm up. The sweeps aren't timed.
+  expect(rerank).toHaveBeenCalledTimes(5);
 });
 
-it("pools the results of all presets, each once", async () => {
-  const deps = { db: admin, embedder: cachedEmbedder };
-  const pool = await collectPool(deps, user.id, [queries[1]!], PRESETS);
+it("refuses chunks that another model embedded", async () => {
+  const newer = { ...live, embedder: { ...live.embedder, model: "newer" } };
+  await expect(run({ live: newer })).rejects.toThrow("newer");
+});
+
+it("pools the results of all configs, each once", async () => {
+  const deps = { db: admin, ...cached };
+  const pool = await collectPool(
+    deps,
+    user.id,
+    [queries[1]!],
+    [...MAIN, ...SWEEPS],
+  );
   expect(pool.map((c) => c.canonical_url).sort()).toEqual([
     url("bread"),
     url("pooling"),

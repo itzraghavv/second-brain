@@ -1,16 +1,17 @@
 import { createHash } from "node:crypto";
-import { search, type SearchConfig, type SearchDeps } from "@sb/core";
+import { search, type SearchDeps } from "@sb/core";
 import { itemName } from "@sb/shared";
-import { patiently } from "./embeddings";
+import type { NamedConfig } from "./configs";
 import type { Candidate, Query } from "./files";
 import { loadSaves, saveKey } from "./saves";
+import { patiently } from "./services";
 
 /** The results of all configs together, each once per query. */
 export async function collectPool(
   deps: SearchDeps,
   userId: string,
   queries: Query[],
-  configs: Record<string, SearchConfig>,
+  configs: NamedConfig[],
 ): Promise<Candidate[]> {
   const saves = new Map(
     (await loadSaves(deps.db, userId)).map((save) => [save.id, save]),
@@ -18,7 +19,7 @@ export async function collectPool(
   const pool: Candidate[] = [];
   for (const { id, query } of queries) {
     const found = new Map<string, Candidate>();
-    for (const config of Object.values(configs)) {
+    for (const { config } of configs) {
       const { results } = await patiently(() =>
         search(deps, userId, query, {}, config),
       );

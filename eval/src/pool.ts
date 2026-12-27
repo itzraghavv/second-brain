@@ -1,9 +1,9 @@
-// pnpm eval:pool: runs every preset on every query and collects the results to label.
-import { PRESETS } from "@sb/core";
-import { cacheOnDisk } from "./embeddings";
-import { connect, openAI } from "./env";
+// pnpm eval:pool: runs every preset and sweep on every query and collects the results to label.
+import { MAIN, SWEEPS } from "./configs";
+import { connect } from "./env";
 import { evalFiles } from "./files";
 import { collectPool } from "./pooling";
+import { connectServices } from "./services";
 import { main, Stop } from "./stop";
 
 await main(async () => {
@@ -12,10 +12,13 @@ await main(async () => {
   if (queries.length === 0) {
     throw new Stop("There are no queries. Run pnpm eval:sample or eval:add.");
   }
+  const { cached } = connectServices(files);
   const { db, userId } = await connect();
-  const embedder = cacheOnDisk(openAI(), files.embeddings);
 
-  const pool = await collectPool({ db, embedder }, userId, queries, PRESETS);
+  const pool = await collectPool({ db, ...cached }, userId, queries, [
+    ...MAIN,
+    ...SWEEPS,
+  ]);
   files.pool.write(pool);
 
   const labeled = new Set(

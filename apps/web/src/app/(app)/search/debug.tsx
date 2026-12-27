@@ -12,6 +12,8 @@ export function DebugSummary({ response }: { response: SearchResponse }) {
         `preset ${preset}`,
         `embed ${ms(timings.embed)}`,
         `retrieve ${ms(timings.retrieve)}`,
+        `rerank ${ms(timings.rerank)}`,
+        `vary ${ms(timings.mmr)}`,
         `load ${ms(timings.load)}`,
         `total ${ms(timings.total)}`,
       ].join(" · ")}
@@ -19,7 +21,7 @@ export function DebugSummary({ response }: { response: SearchResponse }) {
   );
 }
 
-/** The passage's place in the keyword and the vector list, and its merged score. */
+/** The passage's place in the keyword and the vector list, its merged score, and the re-ranker's. */
 export function DebugRanks({
   debug,
 }: {
@@ -32,6 +34,9 @@ export function DebugRanks({
         `kw ${place(debug.keywordRank)}`,
         `vec ${place(debug.vectorRank)}`,
         `fused ${debug.score.toFixed(4)}`,
+        ...(debug.rerankScore === null
+          ? []
+          : [`rerank ${debug.rerankScore.toFixed(3)}`]),
       ].join(" · ")}
     </p>
   );

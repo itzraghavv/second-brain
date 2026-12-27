@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type Embedder, EmbeddingError } from "./embedder";
+import { parseJson, retryAfterMs } from "./service-error";
 
 const ENDPOINT = "https://api.openai.com/v1/embeddings";
 const MODEL = "text-embedding-3-small";
@@ -113,26 +114,4 @@ function toError(response: Response, body: unknown): EmbeddingError {
     `OpenAI answered ${status}: ${error?.message ?? "no reason given"}`,
     { retryAfterMs: retryAfterMs(headers) },
   );
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-/** `Retry-After` is a number of seconds or a date. */
-function retryAfterMs(headers: Headers): number | undefined {
-  const exact = headers.get("retry-after-ms");
-  const value = headers.get("retry-after");
-  const ms = exact
-    ? Number(exact)
-    : value
-      ? /^[\d.]+$/.test(value)
-        ? Number(value) * 1000
-        : Date.parse(value) - Date.now()
-      : NaN;
-  return ms >= 0 ? ms : undefined;
 }
