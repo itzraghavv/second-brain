@@ -3,13 +3,14 @@
 // ready-made pages, and the extension. Run it after `pnpm build`.
 //
 // It searches for the names of the secrets, for their values if they are set, and for
-// anything shaped like a Supabase or OpenAI key. Names alone wouldn't be enough: a bundler
+// anything shaped like a Supabase, Google or OpenAI key. Names alone wouldn't be enough: a bundler
 // can put in the value and leave the name out.
 import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import { env, exit, loadEnvFile } from "node:process";
 
 const SECRETS = [
   "SUPABASE_SECRET_KEY",
+  "GEMINI_API_KEY",
   "OPENAI_API_KEY",
   "RERANK_API_KEY",
   "WORKER_SECRET",
@@ -17,6 +18,7 @@ const SECRETS = [
 
 const KEY_SHAPES = [
   { what: "a Supabase secret key", shape: /sb_secret_[\w-]{10,}/ },
+  { what: "a Google key", shape: /\bAIza[\w-]{35}/ },
   { what: "an OpenAI key", shape: /\bsk-[\w-]{20,}/ },
   // The older service_role key: a token whose middle part holds "role":"service_role".
   // Base64 has three forms of that text, depending on where it starts.

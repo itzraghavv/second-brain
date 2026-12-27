@@ -1,11 +1,12 @@
 import "server-only";
 import {
   cacheEmbeddings,
-  createOpenAIEmbedder,
+  chooseEmbedder,
   createVoyageReranker,
   DEFAULT_PRESET,
   type Embedder,
   EmbeddingError,
+  NO_EMBEDDING_KEY,
   PRESETS,
   type Reranker,
   RerankError,
@@ -96,11 +97,14 @@ export async function searchSaves(
 
 /** One for all requests, so that they share its cache. */
 function getQueryEmbedder(): Embedder {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return withoutKey;
-  queryEmbedder ??= cacheEmbeddings(
-    createOpenAIEmbedder({ apiKey, timeoutMs: EMBED_TIMEOUT_MS }),
-  );
+  if (!queryEmbedder) {
+    const embedder = chooseEmbedder(process.env, {
+      purpose: "query",
+      timeoutMs: EMBED_TIMEOUT_MS,
+    });
+    if (!embedder) return withoutKey;
+    queryEmbedder = cacheEmbeddings(embedder);
+  }
   return queryEmbedder;
 }
 
@@ -116,6 +120,6 @@ const withoutKey: Embedder = {
   model: "none",
   dims: 0,
   async embed() {
-    throw new EmbeddingError("setup", "OPENAI_API_KEY isn't set.");
+    throw new EmbeddingError("setup", `${NO_EMBEDDING_KEY}.`);
   },
 };

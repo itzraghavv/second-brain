@@ -24,7 +24,7 @@ export {
   reciprocalRankAt,
   RELEVANT_GRADE,
 } from "./metrics";
-export { createOpenAIEmbedder } from "./openai-embedder";
+export { chooseEmbedder, NO_EMBEDDING_KEY } from "./choose-embedder";
 export { type Reranker, RerankError } from "./reranker";
 export {
   search,

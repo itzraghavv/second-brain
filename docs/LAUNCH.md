@@ -10,7 +10,7 @@ production.
 - [ ] Your Supabase account has room for one more project. The free plan allows
       [two](https://supabase.com/docs/guides/platform/billing-on-supabase), not counting paused
       ones, so delete any project you don't use.
-- [ ] You have an OpenAI key with a budget limit. A separate key for production lets you revoke
+- [ ] You have a Gemini key, or an OpenAI key with a budget limit. A separate key for production lets you revoke
       one without the other.
 
 ## 2. Database
@@ -33,7 +33,7 @@ production.
    ```
 
 4. Under **Authentication > Hooks**, turn on **Before User Created** with the Postgres function
-   `require_allowed_email`. **Without it, anyone can sign up and spend your OpenAI budget.**
+   `require_allowed_email`. **Without it, anyone can sign up and use up your embedding budget.**
 
 Don't run `pnpm test:db` against this project: it creates and deletes users.
 
@@ -44,15 +44,15 @@ Don't run `pnpm test:db` against this project: it creates and deletes users.
 2. Add the environment variables. Tick only **Production**, so that previews of unfinished
    branches can't reach the production data:
 
-   | Name                                   | Value                                                                                            |
-   | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
-   | `NEXT_PUBLIC_SUPABASE_URL`             | From the API keys page of `sb-prod`                                                              |
-   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The same page                                                                                    |
-   | `SUPABASE_SECRET_KEY`                  | The same page. Skips row-level security, so it goes nowhere else                                 |
-   | `OPENAI_API_KEY`                       | From [OpenAI](https://platform.openai.com/api-keys)                                              |
-   | `WORKER_SECRET`                        | A new one, not the one you use locally (see below)                                               |
-   | `RERANK_API_KEY`                       | From Voyage. Only if the chosen search re-ranks                                                  |
-   | `ENABLE_EXPERIMENTAL_COREPACK`         | `1`, for Production **and** Preview. Makes Vercel use the pnpm version that `package.json` names |
+   | Name                                   | Value                                                                                               |
+   | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+   | `NEXT_PUBLIC_SUPABASE_URL`             | From the API keys page of `sb-prod`                                                                 |
+   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The same page                                                                                       |
+   | `SUPABASE_SECRET_KEY`                  | The same page. Skips row-level security, so it goes nowhere else                                    |
+   | `GEMINI_API_KEY` or `OPENAI_API_KEY`   | From [Google](https://aistudio.google.com/apikey) or [OpenAI](https://platform.openai.com/api-keys) |
+   | `WORKER_SECRET`                        | A new one, not the one you use locally (see below)                                                  |
+   | `RERANK_API_KEY`                       | From Voyage. Only if the chosen search re-ranks                                                     |
+   | `ENABLE_EXPERIMENTAL_COREPACK`         | `1`, for Production **and** Preview. Makes Vercel use the pnpm version that `package.json` names    |
 
    ```bash
    node -e "console.log(crypto.randomUUID() + crypto.randomUUID())"

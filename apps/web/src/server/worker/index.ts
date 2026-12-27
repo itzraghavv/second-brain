@@ -1,5 +1,5 @@
 import "server-only";
-import { createOpenAIEmbedder } from "@sb/core";
+import { chooseEmbedder, type Embedder, NO_EMBEDDING_KEY } from "@sb/core";
 import type { DrainResult } from "@sb/shared";
 import { after } from "next/server";
 import { createSecretClient, type Db } from "../supabase";
@@ -13,12 +13,14 @@ import { processItem, type WorkerDeps } from "./process";
 const MAX_DURATION_S = 300;
 /** No new saves are claimed after this, so that the last ones have time to finish. */
 const CLAIM_FOR_MS = MAX_DURATION_S * 0.6 * 1000;
-/** Mostly spent waiting for sites and OpenAI. */
+/** Mostly spent waiting for sites and embeddings. */
 const CONCURRENCY = 4;
 
-const NO_KEY = "OPENAI_API_KEY isn't set, so saves stay queued.";
+const NO_KEY = `${NO_EMBEDDING_KEY}, so saves stay queued.`;
 
 const fetchPage = createPageFetcher();
+/** One for all runs, because it remembers how far it got with a long text. */
+let embedder: Embedder | undefined;
 
 /** Processes queued saves until none are left or the time is up. */
 export async function drainQueue(
@@ -79,11 +81,6 @@ async function claim(db: Db, itemId?: string): Promise<ItemRow | undefined> {
 }
 
 function createDeps(): WorkerDeps | null {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return null;
-  return {
-    db: createSecretClient(),
-    embedder: createOpenAIEmbedder({ apiKey }),
-    fetchPage,
-  };
+  embedder ??= chooseEmbedder(process.env, { purpose: "document" });
+  return embedder ? { db: createSecretClient(), embedder, fetchPage } : null;
 }

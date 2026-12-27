@@ -26,7 +26,8 @@ const ITEM_COLUMNS =
 const MAX_RELATED = 5;
 /**
  * Saves less similar than this aren't called related. A starting value for
- * text-embedding-3-small: tune it on real saves, and again if the model changes.
+ * text-embedding-3-small: tune it on real saves, and for each model. Others, such as
+ * Gemini's, can put unrelated texts closer together.
  */
 const MIN_SIMILARITY = 0.35;
 
