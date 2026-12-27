@@ -15,11 +15,19 @@ export default defineConfig({
       name: "Second Brain",
       description: "Save pages, selections and posts to your Second Brain.",
       key: PUBLIC_KEY,
-      permissions: ["storage"],
+      // activeTab gives access to a page only when the user saves it, so Chrome doesn't
+      // warn that the extension can read every site.
+      permissions: ["activeTab", "contextMenus", "scripting", "storage"],
       // Lets the extension call the API, which sends no CORS headers.
       host_permissions: [app],
       // Lets the app's Connect page send the extension its token.
       externally_connectable: { matches: [app] },
+      commands: {
+        "save-page": {
+          description: "Save this page",
+          suggested_key: { default: "Alt+Shift+S" },
+        },
+      },
     };
   },
 });

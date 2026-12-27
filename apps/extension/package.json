@@ -12,14 +12,17 @@
     "typecheck": "wxt prepare && tsc --noEmit"
   },
   "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@sb/shared": "workspace:*",
     "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "@sb/shared": "workspace:*"
+    "react-dom": "^19.2.4"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@wxt-dev/module-react": "^1.1.5",
+    "jsdom": "^31.3.0",
     "typescript": "^5.9.3",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"

@@ -3,8 +3,8 @@
 Save anything in one click, then find it again by describing it.
 
 Version 2 is a full rewrite and is in progress: you can sign in, save
-links and notes, list them, and connect the Chrome extension. The extension can't save
-yet, and search is not built.
+links and notes, save pages from the Chrome extension, and list them. Search is not built
+yet.
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows what exists and what comes next.
 
 The first version (Express, MongoDB, React) is on the
@@ -23,6 +23,19 @@ pnpm dev:extension   # opens Chrome with the extension loaded
 
 On Windows, if the install fails on long paths, run
 `git config --system core.longpaths true` in an administrator terminal.
+
+## Extension
+
+`pnpm dev:extension` opens a separate Chrome with the extension loaded. To use it in your
+own Chrome instead:
+
+1. Run `pnpm --filter extension build`.
+2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and
+   pick `apps/extension/.output/chrome-mv3`.
+3. Click the extension's icon, then **Connect**.
+
+Save from the icon, the right-click menu, or with Alt+Shift+S. If the shortcut does
+nothing, another extension may already use it: set one at `chrome://extensions/shortcuts`.
 
 ## Database
 
