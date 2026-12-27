@@ -1,5 +1,7 @@
 import {
   type SearchInput,
+  type SearchPreset,
+  searchPresetSchema,
   sourceTypeSchema,
   type SourceType,
 } from "@sb/shared";
@@ -13,6 +15,8 @@ export interface SearchQuery {
   from?: string;
   to?: string;
   opened?: boolean;
+  /** Only set by hand in the address. The app has a default. */
+  preset?: SearchPreset;
   debug: boolean;
 }
 
@@ -41,6 +45,7 @@ export function parseSearchQuery(params: URLSearchParams): SearchQuery {
     from: day("from"),
     to: day("to"),
     opened: opened === "true" ? true : opened === "false" ? false : undefined,
+    preset: searchPresetSchema.safeParse(params.get("preset")).data,
     debug: params.get("debug") === "1",
   };
 }
@@ -53,13 +58,14 @@ export function searchHref(query: Partial<SearchQuery>): string {
   if (query.from) params.set("from", query.from);
   if (query.to) params.set("to", query.to);
   if (query.opened !== undefined) params.set("opened", String(query.opened));
+  if (query.preset) params.set("preset", query.preset);
   if (query.debug) params.set("debug", "1");
   return params.size > 0 ? `/search?${params}` : "/search";
 }
 
 /** What to ask the API. Runs in the browser, which knows when the reader's days begin. */
 export function toSearchInput(query: SearchQuery): SearchInput {
-  const { q, sources, tags, from, to, opened, debug } = query;
+  const { q, sources, tags, from, to, opened, preset, debug } = query;
   return {
     q,
     sources: sources.length > 0 ? sources : undefined,
@@ -68,6 +74,7 @@ export function toSearchInput(query: SearchQuery): SearchInput {
     // The API stops before this time, so ask for the start of the day after.
     to: to && parseDay(to, 1)?.toISOString(),
     opened: opened === undefined ? undefined : opened ? "true" : "false",
+    preset,
     debug: debug ? "1" : undefined,
   };
 }

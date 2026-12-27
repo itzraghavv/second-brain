@@ -249,6 +249,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      add_aliases: {
+        Args: { p_canonical_url: string; p_metadata: Json; p_urls: string[] };
+        Returns: Json;
+      };
       append_paragraph: {
         Args: { p_addition: string; p_text: string };
         Returns: string;
@@ -396,6 +400,7 @@ export type Database = {
           p_site?: string;
           p_text: string;
           p_title?: string;
+          p_transcript_missing?: boolean;
         };
         Returns: string;
       };

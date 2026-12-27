@@ -7,18 +7,17 @@ import {
   embeddingText,
 } from "@sb/core";
 import type { Db } from "../supabase";
-import { PermanentError, TemporaryError } from "./errors";
+import { MAX_ATTEMPTS, PermanentError, TemporaryError } from "./errors";
 import { extract, type ItemRow } from "./extract";
 import type { FetchPage } from "./fetch-page";
-
-/** After this many, temporary errors and crashes count as permanent. */
-export const MAX_ATTEMPTS = 5;
 
 const FIRST_RETRY_MS = 60_000;
 const MAX_RETRY_MS = 30 * 60_000;
 /** A site can ask for a longer wait than ours, up to this. */
 const MAX_RETRY_AFTER_MS = 24 * 60 * 60_000;
-/** How long saves wait when the embedding service needs the owner's attention. */
+/** How long saves wait when the embedding service is busy or down, unless it asks for more. */
+const EMBEDDING_RETRY_MS = 2 * 60_000;
+/** How long they wait when it needs the owner's attention. */
 const SETUP_RETRY_MS = 10 * 60_000;
 
 export interface WorkerDeps {
@@ -69,7 +68,10 @@ async function makeReady(
   { db, embedder, fetchPage }: WorkerDeps,
 ): Promise<"ready" | "merged" | "stale"> {
   const claim = { p_item_id: item.id, p_claim_id: item.claim_id ?? "" };
-  const { text, transcript, page, remark } = await extract(item, fetchPage);
+  const { text, transcript, transcriptMissing, page, remark } = await extract(
+    item,
+    fetchPage,
+  );
 
   if (page) {
     const { data, error } = await db.rpc("store_page", {
@@ -79,6 +81,7 @@ async function makeReady(
       p_title: page.title ?? undefined,
       p_author: page.author ?? undefined,
       p_site: page.site ?? undefined,
+      p_transcript_missing: transcriptMissing,
     });
     if (error) throw error;
     if (data === "merged" || data === "stale") return data;
@@ -149,27 +152,43 @@ async function handleEmbeddingError(
         status: "failed",
         error: "The text of this save couldn't be processed.",
       });
-    case "temporary": {
-      const result = await retry(
+    case "temporary":
+      return waitForEmbedding(
         item,
         db,
-        "The embedding service is busy or down.",
-        error.retryAfterMs,
+        error,
+        "Waiting: the embedding service is busy or down.",
+        Math.max(
+          EMBEDDING_RETRY_MS,
+          Math.min(error.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS),
+        ),
       );
-      return { ...result, stop: error.message };
-    }
-    case "setup": {
-      // Not the save's fault, so it doesn't cost an attempt.
-      const result = await release(item, db, {
-        status: "queued",
-        attempts: Math.max(item.attempts - 1, 0),
-        next_attempt_at: fromNow(SETUP_RETRY_MS),
-        error:
-          "Waiting: OpenAI refused the app's key, or its budget is used up.",
-      });
-      return { ...result, stop: error.message };
-    }
+    case "setup":
+      return waitForEmbedding(
+        item,
+        db,
+        error,
+        "Waiting: OpenAI refused the app's key, or its budget is used up.",
+        SETUP_RETRY_MS,
+      );
   }
+}
+
+/** Queues a save again without costing it an attempt, because the problem isn't its fault. */
+async function waitForEmbedding(
+  item: ItemRow,
+  db: Db,
+  error: EmbeddingError,
+  message: string,
+  delayMs: number,
+): Promise<Result> {
+  const result = await release(item, db, {
+    status: "queued",
+    attempts: Math.max(item.attempts - 1, 0),
+    next_attempt_at: fromNow(delayMs),
+    error: message,
+  });
+  return { ...result, stop: error.message };
 }
 
 function retry(item: ItemRow, db: Db, message: string, retryAfterMs = 0) {

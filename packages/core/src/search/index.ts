@@ -259,7 +259,13 @@ async function findByUrl(
   };
   let { data, error } = await find().eq("canonical_url", canonicalUrl);
   if (data?.length === 0) {
-    // The worker merges two saves of one page and notes the address that was dropped.
+    // The worker replaces an address by the page's real one, and notes the one it dropped.
+    ({ data, error } = await find().contains("metadata", {
+      aliases: [canonicalUrl],
+    }));
+  }
+  if (data?.length === 0) {
+    // Saves merged before aliases were noted.
     ({ data, error } = await find().contains("metadata", {
       merged_urls: [url],
     }));

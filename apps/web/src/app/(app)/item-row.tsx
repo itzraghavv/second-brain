@@ -1,5 +1,6 @@
 import { type Item, itemName } from "@sb/shared";
 import Link from "next/link";
+import { canRetry } from "@/lib/can-retry";
 import { openHref } from "@/lib/open-href";
 import { DeleteButton } from "./delete-button";
 import { ItemContents } from "./item-contents";
@@ -29,7 +30,7 @@ export function ItemRow({ item }: { item: Item }) {
         <ItemContents item={item} />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-1">
-        {item.status === "failed" && <RetryButton id={item.id} name={name} />}
+        {canRetry(item) && <RetryButton id={item.id} name={name} />}
         <Link
           href={`/items/${item.id}`}
           aria-label={`Details of ${name}`}

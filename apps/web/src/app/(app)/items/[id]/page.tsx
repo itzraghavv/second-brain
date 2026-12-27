@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { LocalDate } from "@/components/local-date";
+import { canRetry } from "@/lib/can-retry";
 import { openHref } from "@/lib/open-href";
 import { parseId, RequestError } from "@/server/api";
 import { type Auth, requireAuth } from "@/server/auth";
@@ -49,7 +50,7 @@ async function Details({ params }: Pick<PageProps<"/items/[id]">, "params">) {
         </h1>
         <ItemContents item={item} full />
         <div className="-ml-2.5 flex flex-wrap items-center gap-1">
-          {item.status === "failed" && <RetryButton id={item.id} name={name} />}
+          {canRetry(item) && <RetryButton id={item.id} name={name} />}
           <DeleteButton id={item.id} name={name} leaveTo="/" />
         </div>
       </article>

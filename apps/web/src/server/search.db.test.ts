@@ -91,7 +91,10 @@ beforeAll(async () => {
     tags: ["food"],
     saved_at: "2026-01-10T00:00:00Z",
     last_opened_at: "2026-02-01T00:00:00Z",
-    metadata: { merged_urls: ["https://old.example/bread"] },
+    metadata: {
+      merged_urls: ["https://old.example/bread"],
+      aliases: ["https://old.example/a,b"],
+    },
   });
   await add(
     "video",
@@ -217,6 +220,7 @@ describe("searching for an address", () => {
   it.each([
     "http://www.example.com/bread/?utm_source=x#top",
     "https://old.example/bread",
+    "https://www.old.example/a,b",
   ])("finds the save of %s", async (q) => {
     expect((await run({ q })).results).toMatchObject([
       { itemId: ids["bread"], passage: null, matchedBy: ["url"] },

@@ -192,7 +192,7 @@ export async function updateItem(
   return toItem(data);
 }
 
-/** Puts a failed save back in the queue. Any other save is left as it is. */
+/** Puts a save that `canRetry` back in the queue. Any other save is left as it is. */
 export async function retryItem(auth: Auth, id: string): Promise<Item> {
   const { db, userId } = auth;
   const { data, error } = await db
@@ -200,7 +200,7 @@ export async function retryItem(auth: Auth, id: string): Promise<Item> {
     .update(queuedAgain())
     .eq("user_id", userId)
     .eq("id", id)
-    .eq("status", "failed")
+    .or("status.eq.failed,and(status.eq.ready,error.not.is.null)")
     .select(ITEM_COLUMNS)
     .maybeSingle();
   if (error) throw error;

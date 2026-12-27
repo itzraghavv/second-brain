@@ -155,7 +155,7 @@ every minute.
 
 YouTube videos are searched by what is said in them. YouTube has no official way to read
 transcripts and sometimes refuses, above all to servers. Those videos are searched by title and
-description instead, and the list says so.
+description instead, and the list says so. **Retry** next to one asks YouTube again.
 
 Saves that couldn't be read are under **Failed** in the list, with the reason and a **Retry**
 button.

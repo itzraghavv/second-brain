@@ -378,6 +378,19 @@ describe("retrying a save", () => {
     expect(after).toHaveBeenCalledOnce();
   });
 
+  it("queues a ready save only if a part of it is missing", async () => {
+    const setReady = (error: string | null) =>
+      admin.from("items").update({ status: "ready", error }).eq("id", itemA);
+    await setReady(null);
+    expect(await (await retry(a, itemA)).json()).toMatchObject({
+      status: "ready",
+    });
+    await setReady("No transcript.");
+    expect(await (await retry(a, itemA)).json()).toMatchObject({
+      status: "queued",
+    });
+  });
+
   it("doesn't work for someone else", async () => {
     await fail();
     expect((await retry(b, itemA)).status).toBe(404);

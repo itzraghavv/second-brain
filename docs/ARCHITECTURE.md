@@ -3,7 +3,7 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 17, launch preparation
+**Last updated:** PR 18, fixes from the review
 
 ## Built so far
 
@@ -50,7 +50,8 @@ flowchart LR
 3. The worker claims rows, gets the text, splits it into chunks of about 400
    tokens, embeds them and stores them in `chunks`.
 4. The row becomes `ready`. Temporary errors go back to `queued` with a growing
-   delay, up to 5 attempts. Permanent errors become `failed`.
+   delay, up to 5 attempts. Permanent errors become `failed`. Waiting for OpenAI doesn't
+   count as an attempt.
 
 ```mermaid
 stateDiagram-v2
@@ -61,6 +62,7 @@ stateDiagram-v2
   processing --> failed: permanent error or 5 attempts
   processing --> failed: worker died 5 times
   failed --> queued: retry button
+  ready --> queued: new text, or retry if a part is missing
 ```
 
 ### Life of a search
@@ -197,6 +199,11 @@ sequenceDiagram
    canonical form. It is one database call, so two saves at once can't collide.
 3. For a page saved before, the new note, selection and tags are **added** to the earlier
    save. If there is new text to search, the save goes back to `queued`.
+4. The page's text from the first save stays, unless it was too short to use (up to 200
+   characters) and the new one is longer.
+
+The worker can replace the canonical form by the page's real address. `metadata.aliases` keeps
+the earlier ones, and `save_item` and a search for an address look there too.
 
 | Route                   | Method | Does                                                            | Takes a token |
 | ----------------------- | ------ | --------------------------------------------------------------- | ------------- |
@@ -205,7 +212,7 @@ sequenceDiagram
 | `/api/items/[id]`       | GET    | One save, with its number of chunks                             | Yes           |
 | `/api/items/[id]`       | PATCH  | Changes the title, note or tags                                 | No            |
 | `/api/items/[id]`       | DELETE | Deletes the save and its chunks                                 | No            |
-| `/api/items/[id]/retry` | POST   | Queues a failed save again                                      | No            |
+| `/api/items/[id]/retry` | POST   | Queues a save again if it failed, or if a part of it is missing | No            |
 
 Routes are thin: `src/server/api.ts` checks the user and the request, and
 `src/server/items.ts` holds the queries. Every query there filters by `user_id` itself,
@@ -341,9 +348,9 @@ flowchart TD
 | Problem                                                 | Result                                                                                               |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Page gone, refused, too large, not a web page, or empty | `failed` at once. With a note or selection, it becomes `ready` with only those, and `error` says why |
-| Timeout, rate limit, server error                       | `queued` again after 1, 2, 4, then 8 minutes, or longer if the site asks. `failed` after 5 attempts  |
+| Timeout, rate limit, server error                       | `queued` again after 1, 2, 4, then 8 minutes, or longer if the site asks. After 5 attempts, as above |
 | The worker dies                                         | Claimed again when the lease ends (5 minutes). `failed` after 5 attempts                             |
-| OpenAI is down or busy                                  | As a temporary error, and this run of the worker stops, so the backlog doesn't lose attempts         |
+| OpenAI is down or busy                                  | `queued` for 2 minutes, or longer if it asks, without counting the attempt. This run stops           |
 | Wrong OpenAI key or empty budget                        | `queued` for 10 minutes, without counting the attempt. This run stops                                |
 | No `OPENAI_API_KEY`                                     | Nothing is claimed                                                                                   |
 
@@ -354,7 +361,9 @@ flowchart TD
 - **Merging:** if a page turns out to have the address of another save, its note, selection and
   tags move there and the row is deleted. The lost address is kept in `metadata.merged_urls`.
   Home pages, login pages and the like never count as the page's address, because many dead
-  links lead to the same one. Importing such a bookmark again adds it, and the worker merges it.
+  links lead to the same one. After a redirect, neither does an address that looks like a
+  section, such as `/blog`. `page-address.ts` would rather keep a page twice than lose one.
+  Importing such a bookmark again adds it, and the worker merges it.
 - **Unchanged text:** `content_hash` covers the finished chunks, so also the title, note,
   selection and the chunker's rules. If it is the same, and so is the model, nothing is
   embedded.
@@ -386,6 +395,8 @@ flowchart LR
   it as `chunk_metadata`. Search results link to it with `&t=<seconds>s`.
 - **Stored text:** `content_text` holds the description, then `# Transcript` and one line per
   caption, such as `[75] and then we`. So a later attempt doesn't ask YouTube again.
+- **Trying again:** if YouTube refused, `metadata.transcript` is `missing`. Then each time the
+  save is processed, it asks once more. The Retry button on the save does that.
 - **Text from the browser** isn't used, unless nothing else can be read: on a video's page it is
   mostly comments and other videos.
 
@@ -544,7 +555,7 @@ the winner of a comparison.** That needs the labeled queries; see "Evaluation".
 Two ways to search, both through `GET /api/search`:
 
 - **`/search`** searches on Enter and after each filter change. Its address holds the whole
-  search, so it can be bookmarked and gone back to. `lib/search-query.ts` reads and writes it.
+  search, also `preset` and `debug`, so it can be bookmarked and gone back to. `lib/search-query.ts` reads and writes it.
 - **The palette** opens on any page with Ctrl+K (⌘K on a Mac) or the button in the header. It
   searches after a 300 ms pause in the typing. Its last line opens the same search on the page.
 
@@ -696,6 +707,7 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | Vercel installs with Corepack                                               | Its docs only promise pnpm 9 or 10 for our lock file, and the repo pins 12                       |
 | v1 kept as the branch `v1-legacy`                                           | Full rewrite in the same repo without losing the old code                                        |
 | A random `claim_id` per claim, not the `attempts` count                     | Saving a page again resets `attempts`, so an old worker could match a newer claim                |
+| A doubtful redirect keeps the saved address                                 | A page that is there twice is a smaller problem than two pages merged into one                   |
 | A revoked token can't be un-revoked, enforced by a trigger                  | A signed-in user may edit their tokens, and revoking has to be final                             |
 
 ## PR map
@@ -703,19 +715,20 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | PR  | Delivers                                                                                            | State     |
 | --- | --------------------------------------------------------------------------------------------------- | --------- |
 | 1   | `v1-legacy` branch, repo layout, CI                                                                 | Merged    |
-| 2   | Supabase projects, first migration, data-isolation tests                                            | In review |
-| 3   | Sign-in and protected layout                                                                        | In review |
-| 4   | URL canonicalizer, items API, list page, notes                                                      | In review |
-| 5   | Extension tokens and Connect page                                                                   | In review |
-| 6   | Extension popup, page capture, right-click menu, shortcut                                           | In review |
-| 7   | Bookmark import                                                                                     | In review |
-| 8   | Chunker and embeddings                                                                              | In review |
-| 9   | Worker, web extraction, retries, Failed tab                                                         | In review |
-| 10  | X post capture                                                                                      | In review |
-| 11  | YouTube extraction                                                                                  | In review |
-| 12  | Hybrid search pipeline and API                                                                      | In review |
-| 13  | Search page, ⌘K palette, filters, debug panel                                                       | In review |
-| 14  | Eval metrics, labeling tools, 50 queries                                                            | In review |
-| 15  | Re-ranking, MMR, production preset                                                                  | In review |
-| 16  | Related saves                                                                                       | In review |
-| 17  | Launch preparation: deploy settings and steps, README, checks. The deploy, results and video follow | In review |
+| 2   | Supabase projects, first migration, data-isolation tests                                            | Merged    |
+| 3   | Sign-in and protected layout                                                                        | Merged    |
+| 4   | URL canonicalizer, items API, list page, notes                                                      | Merged    |
+| 5   | Extension tokens and Connect page                                                                   | Merged    |
+| 6   | Extension popup, page capture, right-click menu, shortcut                                           | Merged    |
+| 7   | Bookmark import                                                                                     | Merged    |
+| 8   | Chunker and embeddings                                                                              | Merged    |
+| 9   | Worker, web extraction, retries, Failed tab                                                         | Merged    |
+| 10  | X post capture                                                                                      | Merged    |
+| 11  | YouTube extraction                                                                                  | Merged    |
+| 12  | Hybrid search pipeline and API                                                                      | Merged    |
+| 13  | Search page, ⌘K palette, filters, debug panel                                                       | Merged    |
+| 14  | Eval metrics, labeling tools, 50 queries                                                            | Merged    |
+| 15  | Re-ranking, MMR, production preset                                                                  | Merged    |
+| 16  | Related saves                                                                                       | Merged    |
+| 17  | Launch preparation: deploy settings and steps, README, checks. The deploy, results and video follow | Merged    |
+| 18  | Fixes from the review of PRs 2 to 17                                                                | In review |

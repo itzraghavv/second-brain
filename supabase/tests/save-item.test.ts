@@ -106,14 +106,33 @@ describe("save_item", () => {
     expect((await getItem(item_id)).note).toBe("read later\n\nread");
   });
 
-  it("keeps the first capture, unless processing it failed", async () => {
+  it("replaces a capture that is too short to use by a longer one", async () => {
     const { item_id } = must(
-      await save(a, "capture", { p_captured_text: "old", p_title: "Old" }),
+      await save(a, "short", { p_captured_text: "Accept cookies?" }),
     );
     await finish(item_id);
-    await save(a, "capture", { p_captured_text: "new", p_title: "New" });
+    await save(a, "short", { p_captured_text: "Accept?" });
+    expect((await getItem(item_id)).status).toBe("ready");
+    const article = "The article. ".repeat(30);
+    await save(a, "short", { p_captured_text: article });
     expect(await getItem(item_id)).toMatchObject({
-      captured_text: "old",
+      captured_text: article,
+      status: "queued",
+    });
+  });
+
+  it("keeps the first capture, unless processing it failed", async () => {
+    const old = "old ".repeat(60);
+    const { item_id } = must(
+      await save(a, "capture", { p_captured_text: old, p_title: "Old" }),
+    );
+    await finish(item_id);
+    await save(a, "capture", {
+      p_captured_text: "new ".repeat(90),
+      p_title: "New",
+    });
+    expect(await getItem(item_id)).toMatchObject({
+      captured_text: old,
       title: "Old",
       status: "ready",
     });

@@ -18,6 +18,7 @@ describe("the search page's address", () => {
       from: "2026-01-01",
       to: "2026-02-28",
       opened: false,
+      preset: "hybrid_rerank" as const,
       debug: true,
     };
     const href = searchHref(query);
@@ -32,7 +33,7 @@ describe("the search page's address", () => {
 
   it("ignores what it doesn't understand", () => {
     const query = parse(
-      "q=+x+&sources=web&sources=web&sources=pdf&tags=&tags=Food&from=soon&to=2026-02-30&opened=maybe",
+      "q=+x+&sources=web&sources=web&sources=pdf&tags=&tags=Food&from=soon&to=2026-02-30&opened=maybe&preset=best",
     );
     expect(query).toEqual({
       ...parse("q=x&sources=web&tags=food"),
@@ -59,13 +60,16 @@ describe("what the API is asked", () => {
 
   it("is something the API accepts", () => {
     const input = toSearchInput(
-      parse("q=x&sources=x&tags=a&from=2026-12-01&opened=true&debug=1"),
+      parse(
+        "q=x&sources=x&tags=a&from=2026-12-01&opened=true&preset=hybrid_rerank&debug=1",
+      ),
     );
     expect(searchSchema.parse(input)).toMatchObject({
       q: "x",
       sources: ["x"],
       tags: ["a"],
       opened: true,
+      preset: "hybrid_rerank",
       debug: true,
     });
     expect(searchSchema.parse(toSearchInput(parse("q=x")))).toEqual({ q: "x" });
