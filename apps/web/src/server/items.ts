@@ -15,7 +15,7 @@ import type { Auth } from "./auth";
 import { decodeCursor, encodeCursor } from "./cursor";
 
 // Every query filters by user_id, even though row-level security does so too: requests
-// with an extension token (PR 5) use a client that skips row-level security.
+// with an extension token use a client that skips row-level security.
 
 const ITEM_COLUMNS =
   "id, source, status, url, title, author, site, note, selection_text, tags, error, saved_at, last_opened_at";
@@ -23,9 +23,10 @@ const ITEM_COLUMNS =
 const CHECK_VIOLATION = "23514";
 
 export async function saveItem(
-  { db, userId }: Auth,
+  auth: Auth,
   input: SaveItem,
 ): Promise<SaveItemResult> {
+  const { db, userId } = auth;
   const canonicalUrl = input.url ? canonicalizeUrl(input.url) : null;
   if (canonicalUrl && canonicalUrl.length > MAX_URL_LENGTH) {
     throw new RequestError(
@@ -50,7 +51,7 @@ export async function saveItem(
   if (error) throw error;
 
   return {
-    item: await getListedItem({ db, userId }, data.item_id),
+    item: await getListedItem(auth, data.item_id),
     duplicate: data.duplicate,
   };
 }

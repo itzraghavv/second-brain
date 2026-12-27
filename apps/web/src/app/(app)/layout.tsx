@@ -10,7 +10,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
     <>
       <header className="border-line border-b">
         <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-4 px-4">
-          <Link href="/" className="font-semibold tracking-tight">
+          <Link href="/" className="shrink-0 font-semibold tracking-tight">
             Second Brain
           </Link>
           <Suspense>
@@ -28,8 +28,11 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 async function Account() {
   const user = await requireUser();
   return (
-    <div className="flex min-w-0 items-center gap-3 text-sm">
-      <span className="text-muted truncate">{user.email}</span>
+    <div className="flex min-w-0 items-center gap-1 text-sm">
+      <span className="text-muted mr-2 truncate">{user.email}</span>
+      <Link href="/settings" className="button button-quiet">
+        Settings
+      </Link>
       <form action={signOut}>
         <SubmitButton variant="quiet" pendingLabel="Signing out…">
           Sign out

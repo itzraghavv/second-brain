@@ -113,9 +113,44 @@ export const itemPageSchema = z.object({
 });
 export type ItemPage = z.infer<typeof itemPageSchema>;
 
+/** An extension token: a prefix that is easy to recognise, then 32 random bytes. */
+export const accessTokenSchema = z
+  .string()
+  .regex(/^sb_pat_[A-Za-z0-9_-]{43}$/, "That isn't a Second Brain token.");
+
+/** `POST /api/tokens`. */
+export const createTokenSchema = z.object({
+  name: textSchema.pipe(
+    z.string().min(1, "Give the token a name.").max(100, "Use a shorter name."),
+  ),
+});
+export type CreateTokenInput = z.input<typeof createTokenSchema>;
+export type CreateToken = z.output<typeof createTokenSchema>;
+
+/** A token as listed in Settings. The token itself can't be read again. */
+export const tokenInfoSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+});
+export type TokenInfo = z.infer<typeof tokenInfoSchema>;
+
+export const tokenListSchema = z.object({ tokens: z.array(tokenInfoSchema) });
+export type TokenList = z.infer<typeof tokenListSchema>;
+
+/** The answer to `POST /api/tokens`, and the only time the token is shown. */
+export const createdTokenSchema = tokenInfoSchema.extend({
+  token: accessTokenSchema,
+});
+export type CreatedToken = z.infer<typeof createdTokenSchema>;
+
 export const errorCodeSchema = z.enum([
   "bad_request",
+  /** Not signed in, or the token was revoked. */
   "unauthorized",
+  /** Signed in with a token, on a route that only takes a browser session. */
+  "forbidden",
   "not_found",
   "internal",
 ]);

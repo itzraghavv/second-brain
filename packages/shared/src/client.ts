@@ -1,10 +1,14 @@
 import type { z } from "zod";
 import {
+  createdTokenSchema,
   errorResponseSchema,
   itemDetailSchema,
   itemPageSchema,
   itemSchema,
   saveItemResultSchema,
+  tokenListSchema,
+  type CreatedToken,
+  type CreateTokenInput,
   type ErrorCode,
   type Item,
   type ItemDetail,
@@ -12,6 +16,7 @@ import {
   type ListItemsInput,
   type SaveItemInput,
   type SaveItemResult,
+  type TokenList,
   type UpdateItemInput,
 } from "./api";
 
@@ -31,16 +36,20 @@ export class ApiError extends Error {
 export interface ApiClientOptions {
   /** The app's address, such as "https://example.com". Empty on the app's own pages. */
   baseUrl?: string;
+  /** An extension token. The app's own pages use the session cookie instead. */
+  token?: string;
   fetch?: typeof fetch;
 }
 
 /** Typed access to the web API, for the web app and the extension. */
 export class ApiClient {
   readonly #baseUrl: string;
+  readonly #token: string | undefined;
   readonly #fetch: typeof fetch;
 
   constructor(options: ApiClientOptions = {}) {
     this.#baseUrl = options.baseUrl ?? "";
+    this.#token = options.token;
     // Browsers refuse to run fetch as a method of another object.
     this.#fetch = options.fetch ?? ((...args) => fetch(...args));
   }
@@ -70,6 +79,18 @@ export class ApiClient {
     await this.#request("DELETE", itemPath(id));
   }
 
+  listTokens(): Promise<TokenList> {
+    return this.#send("GET", "/api/tokens", tokenListSchema);
+  }
+
+  createToken(input: CreateTokenInput): Promise<CreatedToken> {
+    return this.#send("POST", "/api/tokens", createdTokenSchema, input);
+  }
+
+  async revokeToken(id: string): Promise<void> {
+    await this.#request("DELETE", `/api/tokens/${encodeURIComponent(id)}`);
+  }
+
   async #send<T>(
     method: string,
     path: string,
@@ -81,12 +102,14 @@ export class ApiClient {
   }
 
   async #request(method: string, path: string, body?: unknown) {
+    const headers: Record<string, string> = {};
+    if (this.#token) headers["authorization"] = `Bearer ${this.#token}`;
+    if (body !== undefined) headers["content-type"] = "application/json";
+
     const response = await this.#fetch(this.#baseUrl + path, {
       method,
-      ...(body !== undefined && {
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      headers,
+      ...(body !== undefined && { body: JSON.stringify(body) }),
     });
     if (response.ok) return response;
 

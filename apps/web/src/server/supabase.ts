@@ -1,7 +1,7 @@
 import "server-only";
 import type { Database } from "@sb/shared";
 import { createServerClient } from "@supabase/ssr";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { sessionCookieOptions, supabaseEnv } from "@/lib/supabase-env";
@@ -30,5 +30,18 @@ export async function createSessionClient(): Promise<Db> {
         }
       },
     },
+  });
+}
+
+/** Skips row-level security. Every query made with it must filter by `user_id` itself. */
+export function createSecretClient(): Db {
+  const secretKey = process.env.SUPABASE_SECRET_KEY;
+  if (!secretKey) {
+    throw new Error(
+      "SUPABASE_SECRET_KEY isn't set. Add it to apps/web/.env.local.",
+    );
+  }
+  return createClient<Database>(supabaseEnv().url, secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
   });
 }
