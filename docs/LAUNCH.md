@@ -93,8 +93,9 @@ Don't run `pnpm test:db` against this project: it creates and deletes users.
 pnpm check:deploy https://<app>
 ```
 
-This looks from the outside: the sign-in page opens, everything else is closed, the worker
-refuses strangers, the database answers and functions run in Mumbai. The rest needs you.
+This looks from the outside: the landing and sign-in pages open, everything else is closed,
+the worker refuses strangers, the database answers and functions run in Mumbai. The rest needs
+you.
 
 - [ ] **Saving:** the extension saves a tab, a selection and an X post. Saving the tab again says
       "Already saved on".

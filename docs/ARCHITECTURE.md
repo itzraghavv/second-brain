@@ -3,20 +3,20 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 19, free embeddings with Gemini
+**Last updated:** PR 20, landing page
 
 ## Built so far
 
-| Part              | State    | What is there now                                                                                                                                                                                                                                                                                                                     |
-| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`        | Started  | Sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
-| `apps/extension`  | Started  | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                            |
-| `packages/shared` | Started  | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                   |
-| `packages/core`   | Started  | The URL canonicalizer, the chunker, the Gemini and OpenAI embedding adapters, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                          |
-| `supabase`        | Built    | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                         |
-| `eval`            | Started  | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                          |
-| CI                | Built    | Lint, typecheck, tests, build and a search for server secrets in the bundles on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                         |
-| Production        | Prepared | The deploy settings, a check for a deployed app, and the steps in [LAUNCH.md](LAUNCH.md). **Nothing is deployed yet.**                                                                                                                                                                                                                |
+| Part              | State    | What is there now                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web`        | Started  | A landing page for visitors, sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
+| `apps/extension`  | Started  | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                                                         |
+| `packages/shared` | Started  | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                                                |
+| `packages/core`   | Started  | The URL canonicalizer, the chunker, the Gemini and OpenAI embedding adapters, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                                                       |
+| `supabase`        | Built    | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                                                      |
+| `eval`            | Started  | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                                                       |
+| CI                | Built    | Lint, typecheck, tests, build and a search for server secrets in the bundles on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                      |
+| Production        | Prepared | The deploy settings, a check for a deployed app, and the steps in [LAUNCH.md](LAUNCH.md). **Nothing is deployed yet.**                                                                                                                                                                                                                                             |
 
 Everything below is built, except where a heading or the table above says otherwise.
 
@@ -141,6 +141,9 @@ sequenceDiagram
 
 - **Session:** lives in cookies that page scripts can't read. `src/proxy.ts` refreshes it
   on each request and sends visitors without one to `/login`.
+- **Landing page:** the exception is `/`. Visitors see `src/app/welcome` there, and members see
+  their saves. The proxy picks which, so the address is the same and the landing page can be
+  static. Its pile of saves is made up: it calls no API, and its searches have fixed answers.
 - **Access check:** the proxy is only a convenience. Each page calls `requireUser()` from
   `src/server/auth.ts`, and row-level security is the last line.
 - **Allow list:** Supabase Auth calls `require_allowed_email` before it creates an account.
@@ -741,4 +744,5 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 16  | Related saves                                                                                       | Merged    |
 | 17  | Launch preparation: deploy settings and steps, README, checks. The deploy, results and video follow | Merged    |
 | 18  | Fixes from the review of PRs 2 to 17                                                                | Merged    |
-| 19  | Free embeddings with Gemini                                                                         | In review |
+| 19  | Free embeddings with Gemini                                                                         | Merged    |
+| 20  | Landing page for signed-out visitors                                                                | In review |

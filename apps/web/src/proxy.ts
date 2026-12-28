@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { safeNext } from "@/lib/safe-next";
-import { sessionCookieOptions, supabaseEnv } from "@/lib/supabase-env";
+import { safeNext } from "./lib/safe-next";
+import { sessionCookieOptions, supabaseEnv } from "./lib/supabase-env";
 
 /**
  * Keeps the session fresh and sends visitors to the right place. This is a convenience,
@@ -40,27 +40,35 @@ export async function proxy(request: NextRequest) {
   if (pathname.startsWith("/api/") || pathname.startsWith("/auth/")) {
     return response;
   }
-  if (!signedIn && pathname !== "/login") {
+  if (!signedIn && pathname === "/" && search === "") {
+    // Visitors get the landing page. The address stays `/`, where members have their saves.
+    return withSession(
+      NextResponse.rewrite(new URL("/welcome", request.url), { request }),
+    );
+  }
+  if (!signedIn && pathname !== "/login" && pathname !== "/welcome") {
     const next = pathname + search;
-    const query = next === "/" ? "" : `?next=${encodeURIComponent(next)}`;
-    return redirectWithSession(`/login${query}`);
+    return redirect(`/login?next=${encodeURIComponent(next)}`);
   }
   if (signedIn && pathname === "/login") {
-    return redirectWithSession(safeNext(searchParams.get("next")));
+    return redirect(safeNext(searchParams.get("next")));
   }
   return response;
 
-  /** A redirect that keeps the session cookies and cache headers set above. */
-  function redirectWithSession(path: string) {
-    const redirect = NextResponse.redirect(new URL(path, request.url));
+  function redirect(path: string) {
+    return withSession(NextResponse.redirect(new URL(path, request.url)));
+  }
+
+  /** Copies the session cookies and cache headers set above to another response. */
+  function withSession(other: NextResponse) {
     for (const cookie of response.cookies.getAll()) {
-      redirect.cookies.set(cookie);
+      other.cookies.set(cookie);
     }
     for (const name of ["cache-control", "expires", "pragma"]) {
       const value = response.headers.get(name);
-      if (value) redirect.headers.set(name, value);
+      if (value) other.headers.set(name, value);
     }
-    return redirect;
+    return other;
   }
 }
 

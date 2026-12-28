@@ -39,11 +39,19 @@ try {
   );
 
   const home = await ask("/");
-  const target = home.response.headers.get("location") ?? "";
+  report(
+    home.response.status === 200 &&
+      home.body.includes("It’s in here somewhere"),
+    "Visitors see the landing page",
+    `/ answered ${home.response.status}`,
+  );
+
+  const closed = await ask("/settings");
+  const target = closed.response.headers.get("location") ?? "";
   report(
     new URL(target, address).pathname === "/login",
-    "Visitors are sent to the sign-in page",
-    `/ answered ${home.response.status}`,
+    "Other pages send visitors to the sign-in page",
+    `/settings answered ${closed.response.status}`,
   );
 
   for (const [what, headers] of [
