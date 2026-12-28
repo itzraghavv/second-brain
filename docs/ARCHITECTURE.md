@@ -144,6 +144,7 @@ sequenceDiagram
 - **Landing page:** the exception is `/`. Visitors see `src/app/welcome` there, and members see
   their saves. The proxy picks which, so the address is the same and the landing page can be
   static. Its pile of saves is made up: it calls no API, and its searches have fixed answers.
+  [DESIGN.md](DESIGN.md) has its design rules.
 - **Access check:** the proxy is only a convenience. Each page calls `requireUser()` from
   `src/server/auth.ts`, and row-level security is the last line.
 - **Allow list:** Supabase Auth calls `require_allowed_email` before it creates an account.

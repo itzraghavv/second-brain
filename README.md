@@ -43,6 +43,7 @@ flowchart LR
   worker can't overwrite a newer one, and temporary errors are retried with growing pauses.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each part and the reasons behind the decisions.
+[docs/DESIGN.md](docs/DESIGN.md) has the design rules for the landing page.
 
 ### How search works
 
