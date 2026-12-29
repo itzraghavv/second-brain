@@ -29,6 +29,7 @@ import * as itemRoute from "@/app/api/items/[id]/route";
 import * as itemsRoute from "@/app/api/items/route";
 import * as drainRoute from "@/app/api/jobs/drain/route";
 import * as searchRoute from "@/app/api/search/route";
+import * as meRoute from "@/app/api/me/route";
 import * as tokenRoute from "@/app/api/tokens/[id]/route";
 import * as tokensRoute from "@/app/api/tokens/route";
 
@@ -179,6 +180,11 @@ describe("a token", () => {
 // The client behind a token skips row-level security, so nothing but the routes' own
 // filters stands between A's token and B's data.
 describe("A's token and B's data", () => {
+  it("says that the account is A's", async () => {
+    const response = await meRoute.GET(request("GET", "/api/me", tokenA));
+    expect(await response.json()).toEqual({ id: a.id });
+  });
+
   // No status filter here: another test file claims items while this one runs.
   it.each(["", "?source=web", "?tag=mine", "?opened=false"])(
     "lists only A's saves for /api/items%s",

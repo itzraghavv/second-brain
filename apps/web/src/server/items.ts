@@ -59,7 +59,7 @@ export async function saveItem(
       p_source: input.url ? detectSource(input.url) : "note",
       p_url: input.url,
       p_canonical_url: canonicalUrl ?? undefined,
-      p_title: input.title,
+      p_title: isPlaceholder(input) ? undefined : input.title,
       p_author: input.author,
       p_captured_text: input.capturedText,
       p_selection: input.selection,
@@ -73,6 +73,11 @@ export async function saveItem(
     item: await getListedItem(auth, data.item_id),
     duplicate: data.duplicate,
   };
+}
+
+/** YouTube names the tab after itself until the video has loaded. The worker finds the title. */
+function isPlaceholder({ url, title }: SaveItem): boolean {
+  return title === "YouTube" && !!url && detectSource(url) === "youtube";
 }
 
 export async function listItems(

@@ -32,17 +32,17 @@ export function RetryButton({ id, name }: { id: string; name: string }) {
     <>
       {failed && (
         <p role="alert" className="text-danger text-sm">
-          Couldn&apos;t retry it. Try again.
+          That didn&apos;t work.
         </p>
       )}
       <button
         type="button"
         onClick={retry}
         disabled={pending}
-        aria-label={`Retry ${name}`}
+        aria-label={`Try again to read ${name}`}
         className="button button-quiet"
       >
-        {pending ? "Retrying…" : "Retry"}
+        {pending ? "Trying…" : "Try again"}
       </button>
     </>
   );

@@ -1,3 +1,4 @@
+import type { TokenList } from "@sb/shared";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -5,6 +6,7 @@ import { LocalDate } from "@/components/local-date";
 import { requireAuth } from "@/server/auth";
 import { listTokens } from "@/server/tokens";
 import { CreateTokenForm } from "./create-token-form";
+import { ExtensionStatus } from "./extension-status";
 import { RevokeButton } from "./revoke-button";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -13,34 +15,25 @@ export default function SettingsPage() {
   return (
     <div className="flex flex-col gap-8">
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-      <section aria-labelledby="tokens" className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <h2 id="tokens" className="text-xl font-semibold tracking-tight">
-            Extension tokens
-          </h2>
-          <Link href="/extension/connect" className="button button-primary">
-            Connect the extension
-          </Link>
-        </div>
-        <p className="text-muted">
-          The Chrome extension uses a token to save to your account. Revoke one
-          to stop it from working.
-        </p>
-        <Suspense fallback={<p className="text-muted">Loading your tokens…</p>}>
-          <Tokens />
+      <section aria-labelledby="extension" className="flex flex-col gap-4">
+        <h2 id="extension" className="text-xl font-semibold tracking-tight">
+          Chrome extension
+        </h2>
+        <Suspense fallback={<p className="text-muted">Loading…</p>}>
+          <Extension />
         </Suspense>
-      </section>
-      <section aria-labelledby="new-token" className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 id="new-token" className="font-semibold">
-            Create a token by hand
-          </h2>
-          <p className="text-muted text-sm">
-            Only needed if Connect doesn&apos;t work. Paste the token into the
-            extension&apos;s options.
-          </p>
-        </div>
-        <CreateTokenForm />
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">
+            Connect with a token instead
+          </summary>
+          <div className="flex flex-col gap-4 pt-4">
+            <p className="text-muted text-sm">
+              Only needed if Connect doesn&apos;t work. Paste the token into the
+              extension&apos;s options.
+            </p>
+            <CreateTokenForm />
+          </div>
+        </details>
       </section>
       <section aria-labelledby="bookmarks" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -59,36 +52,49 @@ export default function SettingsPage() {
   );
 }
 
-async function Tokens() {
-  const { tokens } = await listTokens(await requireAuth());
-
-  if (tokens.length === 0) {
-    return <p className="py-4">No tokens yet.</p>;
-  }
+async function Extension() {
+  const auth = await requireAuth();
+  const { tokens } = await listTokens(auth);
   return (
-    <ul>
-      {tokens.map((token) => (
-        <li
-          key={token.id}
-          className="border-line flex items-center justify-between gap-4 border-b py-3 last:border-b-0"
-        >
-          <div className="min-w-0">
-            <p className="font-medium wrap-anywhere">{token.name}</p>
-            <p className="text-muted text-sm">
-              Created <LocalDate iso={token.createdAt} />
-              {" · "}
-              {token.lastUsedAt ? (
-                <>
-                  Last used <LocalDate iso={token.lastUsedAt} />
-                </>
-              ) : (
-                "Never used"
-              )}
-            </p>
-          </div>
-          <RevokeButton id={token.id} name={token.name} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <ExtensionStatus userId={auth.userId} />
+      {tokens.length > 0 && <Tokens tokens={tokens} />}
+    </>
+  );
+}
+
+function Tokens({ tokens }: TokenList) {
+  return (
+    <div>
+      <h3 className="font-medium">Browsers with access</h3>
+      <p className="text-muted text-sm">
+        Each time you connect, a browser gets a token of its own. Revoke a token
+        to disconnect that browser.
+      </p>
+      <ul>
+        {tokens.map((token) => (
+          <li
+            key={token.id}
+            className="border-line flex items-center justify-between gap-4 border-b py-3 last:border-b-0"
+          >
+            <div className="min-w-0">
+              <p className="font-medium wrap-anywhere">{token.name}</p>
+              <p className="text-muted text-sm">
+                Created <LocalDate iso={token.createdAt} />
+                {" · "}
+                {token.lastUsedAt ? (
+                  <>
+                    Last used <LocalDate iso={token.lastUsedAt} />
+                  </>
+                ) : (
+                  "Not used yet"
+                )}
+              </p>
+            </div>
+            <RevokeButton id={token.id} name={token.name} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

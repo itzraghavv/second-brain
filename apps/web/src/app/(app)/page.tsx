@@ -22,7 +22,7 @@ const FILTERS: (Filter & { label: string })[] = [
   { label: "X", source: "x" },
   { label: "YouTube", source: "youtube" },
   { label: "Notes", source: "note" },
-  { label: "Failed", failed: true },
+  { label: "Couldn’t read", failed: true },
 ];
 
 export default function HomePage(props: PageProps<"/">) {
@@ -69,10 +69,12 @@ async function Saves({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           <h2 id="saves" className="text-xl font-semibold tracking-tight">
             Your saves
           </h2>
-          <Counts {...counts} />
+          <Total {...counts} />
         </div>
         <nav aria-label="Filter" className="flex flex-wrap gap-1">
-          {FILTERS.map((item) => (
+          {FILTERS.filter(
+            (item) => !item.failed || failed || counts.failed > 0,
+          ).map((item) => (
             <Link
               key={item.label}
               href={listHref(item)}
@@ -89,10 +91,11 @@ async function Saves({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
           ))}
         </nav>
       </div>
+      {counts.waiting > 0 && <Progress waiting={counts.waiting} />}
       {items.length === 0 ? (
         <p className="text-muted py-4">
           {failed && !cursor ? (
-            "Nothing failed."
+            "Everything you saved could be read."
           ) : source || cursor ? (
             "Nothing here."
           ) : (
@@ -135,16 +138,21 @@ async function Saves({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
   );
 }
 
-/** How far the worker is. The page keeps itself up to date while there is work left. */
-function Counts({ waiting, failed, ready }: ItemCounts) {
-  if (waiting + failed + ready === 0) return null;
-  const number = (count: number) => count.toLocaleString("en");
+function Total({ waiting, failed, ready }: ItemCounts) {
+  const total = waiting + failed + ready;
+  if (total === 0) return null;
+  return <p className="text-muted text-sm">{total.toLocaleString("en")}</p>;
+}
+
+/** What the app is doing, while there is work left. The page keeps itself up to date. */
+function Progress({ waiting }: Pick<ItemCounts, "waiting">) {
+  const saves =
+    waiting === 1 ? "1 save" : `${waiting.toLocaleString("en")} saves`;
   return (
     <p className="text-muted text-sm">
-      {waiting > 0 && `${number(waiting)} queued · `}
-      {failed > 0 && `${number(failed)} failed · `}
-      {number(ready)} ready
-      {waiting > 0 && <AutoRefresh />}
+      Reading {saves}, so you can search what&apos;s inside. You can close this
+      page meanwhile.
+      <AutoRefresh />
     </p>
   );
 }

@@ -145,7 +145,7 @@ Supabase organization. Use GitHub, or set up your own SMTP server, for anything 
 ### Worker
 
 A background worker reads each save and prepares it for search. Until it has, the save shows
-as **Queued**. Set two values in `apps/web/.env.local`:
+as **Reading the page**. Set two values in `apps/web/.env.local`:
 
 - `GEMINI_API_KEY`: a free key from [Google AI Studio](https://aistudio.google.com/apikey). Or
   `OPENAI_API_KEY`: a key from [OpenAI](https://platform.openai.com/api-keys), which needs prepaid
@@ -159,7 +159,7 @@ every minute.
 
 Google doesn't publish the limits of its free plan; you can see yours in AI Studio. Users report
 about 100 texts a minute and 1,000 a day, where a long page is several texts and each search is
-one. When they are used up, saves wait as **Queued** and searches look for words only.
+one. When they are used up, saves wait and searches look for words only.
 
 Texts embedded by one service can't be compared with those of the other. After switching, run this
 in the Supabase SQL editor to process every save again:
@@ -171,10 +171,10 @@ where status = 'ready';
 
 YouTube videos are searched by what is said in them. YouTube has no official way to read
 transcripts and sometimes refuses, above all to servers. Those videos are searched by title and
-description instead, and the list says so. **Retry** next to one asks YouTube again.
+description instead, and the list says so. **Try again** next to one asks YouTube again.
 
-Saves that couldn't be read are under **Failed** in the list, with the reason and a **Retry**
-button.
+Saves that couldn't be read are under **Couldn't read** in the list, with the reason and a **Try
+again** button.
 
 ## Use it
 
@@ -186,8 +186,9 @@ own Chrome instead:
 1. Run `pnpm --filter extension build`.
 2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and
    pick `apps/extension/.output/chrome-mv3`.
-3. Click the extension's icon, then **Connect**. If that doesn't work, create a token under
-   **Settings** in the web app and paste it into the extension's options.
+3. Click the extension's icon, then **Connect**. If that doesn't work, create a token in the
+   web app under **Settings > Connect with a token instead** and paste it into the extension's
+   options. Settings shows whether the extension in your browser is connected.
 
 Save from the icon, the right-click menu, or with Alt+Shift+S. If the shortcut does
 nothing, another extension may already use it: set one at `chrome://extensions/shortcuts`.

@@ -100,7 +100,7 @@ you.
 - [ ] **Saving:** the extension saves a tab, a selection and an X post. Saving the tab again says
       "Already saved on".
 - [ ] **Import:** your bookmarks import, and at least 90% become ready (first query below).
-- [ ] **Failures:** the Failed tab gives reasons, and Retry works.
+- [ ] **Failures:** the "Couldn't read" tab gives reasons, and Try again works.
 - [ ] **Search:** filters, marked passages and links to the moment of a video work. The speed is
       published (second query below).
 - [ ] **Evaluation:** `pnpm eval` reproduces `eval/results.md` on 50 labeled queries, and that file
@@ -129,7 +129,7 @@ select config, count(*) as searches,
  group by config;
 ```
 
-If saves stay **Queued**, the schedule may not reach the app. This shows the latest answers:
+If saves stay on **Reading the page**, the schedule may not reach the app. This shows the latest answers:
 200 is good, 401 means the two worker secrets differ, and no rows means that there was nothing
 to do or that `worker_url` or `worker_secret` is missing.
 
