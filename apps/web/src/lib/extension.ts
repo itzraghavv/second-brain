@@ -2,6 +2,8 @@ import {
   connectReplySchema,
   EXTENSION_ID,
   type ConnectMessage,
+  type StatusMessage,
+  statusReplySchema,
 } from "@sb/shared";
 
 /** The part of Chrome's messaging that web pages get when an extension listens to them. */
@@ -26,16 +28,37 @@ export function canReachExtension(): boolean {
 }
 
 /** Resolves to whether the extension has stored the token. */
-export function sendTokenToExtension(token: string): Promise<boolean> {
-  const runtime = chromeRuntime();
-  if (!runtime) return Promise.resolve(false);
+export async function sendTokenToExtension(token: string): Promise<boolean> {
+  const reply = await send({ type: "connect", token });
+  return connectReplySchema.safeParse(reply).success;
+}
 
-  const message: ConnectMessage = { type: "connect", token };
+export type ExtensionState =
+  | "connected"
+  /** Connected, but to someone else's account. */
+  | "other-account"
+  | "disconnected"
+  /** No answer: not installed after all, an older version, or it can't reach the server. */
+  | "unknown"
+  | "not-installed";
+
+/** Whether the extension in this browser saves to this user's account. */
+export async function askExtension(userId: string): Promise<ExtensionState> {
+  if (!canReachExtension()) return "not-installed";
+  const reply = statusReplySchema.safeParse(await send({ type: "status" }));
+  if (!reply.success) return "unknown";
+  if (reply.data.userId === null) return "disconnected";
+  return reply.data.userId === userId ? "connected" : "other-account";
+}
+
+/** Resolves to the extension's reply, or undefined if there is none. */
+function send(message: ConnectMessage | StatusMessage): Promise<unknown> {
+  const runtime = chromeRuntime();
+  if (!runtime) return Promise.resolve(undefined);
   return new Promise((resolve) => {
     runtime.sendMessage(EXTENSION_ID, message, (reply) => {
       // Reading lastError tells Chrome the failure was noticed.
-      const failed = runtime.lastError !== undefined;
-      resolve(!failed && connectReplySchema.safeParse(reply).success);
+      resolve(runtime.lastError ? undefined : reply);
     });
   });
 }

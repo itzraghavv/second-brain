@@ -3,20 +3,20 @@
 How Second Brain v2 fits together, what is built, and what is only planned.
 Every PR that changes the system updates this file.
 
-**Last updated:** PR 20, landing page
+**Last updated:** PR 21, clearer and editable saves
 
 ## Built so far
 
-| Part              | State    | What is there now                                                                                                                                                                                                                                                                                                                                                  |
-| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web`        | Started  | A landing page for visitors, sign-in, the items API, a page that saves links and notes and lists them with live counts and a Failed tab, extension tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
-| `apps/extension`  | Started  | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                                                         |
-| `packages/shared` | Started  | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                                                |
-| `packages/core`   | Started  | The URL canonicalizer, the chunker, the Gemini and OpenAI embedding adapters, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                                                       |
-| `supabase`        | Built    | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                                                      |
-| `eval`            | Started  | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                                                       |
-| CI                | Built    | Lint, typecheck, tests, build and a search for server secrets in the bundles on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                      |
-| Production        | Prepared | The deploy settings, a check for a deployed app, and the steps in [LAUNCH.md](LAUNCH.md). **Nothing is deployed yet.**                                                                                                                                                                                                                                             |
+| Part              | State    | What is there now                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`        | Started  | A landing page for visitors, sign-in, the items API, a page that saves links and notes and lists them, says in plain words how far each one is and lets the user edit it, the state of the extension and its tokens in Settings, the Connect page, bookmark import from a file, the background worker, which also reads YouTube transcripts, a page per save with its related saves, and search, on a page and in a palette. |
+| `apps/extension`  | Started  | Connects to an account with a token. Saves pages, selections, links and X posts from a popup, the right-click menu and a shortcut, and shows related saves after a save. Imports Chrome's bookmarks from its options page.                                                                                                                                                                                                   |
+| `packages/shared` | Started  | Zod schemas for the API, a typed `ApiClient`, the database types generated from the schema, and the function that turns an article into plain text.                                                                                                                                                                                                                                                                          |
+| `packages/core`   | Started  | The URL canonicalizer, the chunker, the Gemini and OpenAI embedding adapters, the search pipeline, the Voyage re-ranking adapter and the evaluation metrics.                                                                                                                                                                                                                                                                 |
+| `supabase`        | Built    | Five tables, row-level security, functions for saving, the worker and search, the schedule that wakes the worker, and the sign-up allow list. Tests for all but the schedule.                                                                                                                                                                                                                                                |
+| `eval`            | Started  | Tools to write queries, label results, and score five ways of searching and the sweeps of their settings. No queries, labels or results yet.                                                                                                                                                                                                                                                                                 |
+| CI                | Built    | Lint, typecheck, tests, build and a search for server secrets in the bundles on each PR. A second job applies the migrations to a fresh Supabase and runs the database tests.                                                                                                                                                                                                                                                |
+| Production        | Prepared | The deploy settings, a check for a deployed app, and the steps in [LAUNCH.md](LAUNCH.md). **Nothing is deployed yet.**                                                                                                                                                                                                                                                                                                       |
 
 Everything below is built, except where a heading or the table above says otherwise.
 
@@ -179,6 +179,9 @@ sequenceDiagram
 - **In the extension**, all of this is in `lib/connection.ts`. `getApi()` returns a client that
   sends the token. After a 401 it marks the connection as refused, so the user is asked to
   reconnect.
+- **Is it connected?** Settings asks the extension itself, with a `status` message. The extension
+  checks its token with `GET /api/me` and answers with the account's ID, so a revoked token or
+  another account shows. A build from before PR 21 doesn't answer, and Settings says so.
 - **On the server**, `resolveAuth` in `src/server/auth.ts` accepts a session or a token.
   A route takes tokens only if it passes `{ tokens: true }` to `withAuth`. Any other route
   answers 403, not 401, so the extension doesn't drop a token that still works.
@@ -186,11 +189,12 @@ sequenceDiagram
   must filter by `user_id`. `tokens.db.test.ts` runs the real routes with one user's token
   against another user's data. **Add every new route that takes tokens to it.**
 
-| Route              | Method | Does                                  | Takes a token |
-| ------------------ | ------ | ------------------------------------- | ------------- |
-| `/api/tokens`      | GET    | Lists the tokens that still work      | No            |
-| `/api/tokens`      | POST   | Creates one, and returns it this once | No            |
-| `/api/tokens/[id]` | DELETE | Revokes one, from the next request on | No            |
+| Route              | Method | Does                                           | Takes a token |
+| ------------------ | ------ | ---------------------------------------------- | ------------- |
+| `/api/tokens`      | GET    | Lists the tokens that still work               | No            |
+| `/api/tokens`      | POST   | Creates one, and returns it this once          | No            |
+| `/api/tokens/[id]` | DELETE | Revokes one, from the next request on          | No            |
+| `/api/me`          | GET    | Says whose account the token or session is for | Yes           |
 
 ## Saving (built)
 
@@ -221,6 +225,22 @@ the earlier ones, and `save_item` and a search for an address look there too.
 Routes are thin: `src/server/api.ts` checks the user and the request, and
 `src/server/items.ts` holds the queries. Every query there filters by `user_id` itself,
 because extension tokens skip row-level security.
+
+**What the user sees.** `describeStatus` in `src/lib/item-status.ts` is the one place that turns a
+save's state into words. The names in the database never reach the user.
+
+| In the database          | On the screen                                         |
+| ------------------------ | ----------------------------------------------------- |
+| `queued`, `processing`   | "Reading the page", or the post, video or note        |
+| `queued` with an `error` | "Trying again soon", and why                          |
+| `ready`                  | Nothing: the save is done                             |
+| `ready` with an `error`  | "Partly searchable", and why, with a Try again button |
+| `failed`                 | "Couldn't read it", and why, with a Try again button  |
+
+**Editing.** `item-editor.tsx` puts a form for the title, note and tags in the place of a save, in
+the list and on its own page. It sends only what changed. A new title or note queues the save
+again, because both are searched; new tags don't. The link can't be changed, because it identifies
+the save.
 
 After a save, retry or edit, the same request starts the worker for that one save, once the
 response is sent (`processSoon`).
@@ -400,7 +420,7 @@ flowchart LR
 - **Stored text:** `content_text` holds the description, then `# Transcript` and one line per
   caption, such as `[75] and then we`. So a later attempt doesn't ask YouTube again.
 - **Trying again:** if YouTube refused, `metadata.transcript` is `missing`. Then each time the
-  save is processed, it asks once more. The Retry button on the save does that.
+  save is processed, it asks once more. The Try again button on the save does that.
 - **Text from the browser** isn't used, unless nothing else can be read: on a video's page it is
   mostly comments and other videos.
 
@@ -746,4 +766,5 @@ ship TypeScript source with no build step; Next.js and WXT compile it.
 | 17  | Launch preparation: deploy settings and steps, README, checks. The deploy, results and video follow | Merged    |
 | 18  | Fixes from the review of PRs 2 to 17                                                                | Merged    |
 | 19  | Free embeddings with Gemini                                                                         | Merged    |
-| 20  | Landing page for signed-out visitors                                                                | In review |
+| 20  | Landing page for signed-out visitors                                                                | Merged    |
+| 21  | Plain words for the state of a save, editing, the extension's state in Settings                     | In review |

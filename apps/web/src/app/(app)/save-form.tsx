@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useActionState } from "react";
 import { formatDate } from "@/components/local-date";
 import { SubmitButton } from "@/components/submit-button";
+import { completeTags } from "@/lib/typed-tags";
 import { completeUrl } from "@/lib/typed-url";
 
 const api = new ApiClient();
@@ -33,7 +34,7 @@ export function SaveForm() {
         const { item, duplicate } = await api.saveItem({
           url: completeUrl(typed.url) || undefined,
           note: typed.note,
-          tags: typed.tags.split(",").filter((tag) => tag.trim() !== ""),
+          tags: completeTags(typed.tags),
         });
         router.refresh();
         return {
@@ -43,7 +44,9 @@ export function SaveForm() {
             kind: "done",
             text: duplicate
               ? alreadySaved(item.savedAt, typed.note.trim() !== "")
-              : "Saved.",
+              : item.url
+                ? "Saved. It’s being read now, so you can soon search what’s in it."
+                : "Saved.",
           },
         };
       } catch (error) {

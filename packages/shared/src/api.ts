@@ -303,6 +303,10 @@ export interface DrainResult {
   stopped?: string;
 }
 
+/** The answer to `GET /api/me`. */
+export const meSchema = z.object({ id: z.uuid() });
+export type Me = z.infer<typeof meSchema>;
+
 /** An extension token: a prefix that is easy to recognise, then 32 random bytes. */
 export const accessTokenSchema = z
   .string()

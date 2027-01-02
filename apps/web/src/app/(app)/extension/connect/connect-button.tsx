@@ -46,8 +46,8 @@ export function ConnectButton() {
   if (state.step === "connected") {
     return (
       <p role="status">
-        Connected. You can close this tab and start saving. To disconnect,
-        revoke the token in{" "}
+        Connected. To save a page, click the extension&apos;s icon or press
+        Alt+Shift+S on it. You can disconnect in{" "}
         <Link href="/settings" className="underline underline-offset-4">
           Settings
         </Link>

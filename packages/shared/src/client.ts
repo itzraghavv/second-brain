@@ -6,6 +6,7 @@ import {
   itemDetailSchema,
   itemPageSchema,
   itemSchema,
+  meSchema,
   relatedItemsSchema,
   saveItemResultSchema,
   searchResponseSchema,
@@ -19,6 +20,7 @@ import {
   type ItemDetail,
   type ItemPage,
   type ListItemsInput,
+  type Me,
   type RelatedItems,
   type SaveItemInput,
   type SaveItemResult,
@@ -98,6 +100,11 @@ export class ApiClient {
 
   async deleteItem(id: string): Promise<void> {
     await this.#request("DELETE", itemPath(id));
+  }
+
+  /** Whose account the token or session belongs to. */
+  getMe(): Promise<Me> {
+    return this.#send("GET", "/api/me", meSchema);
   }
 
   listTokens(): Promise<TokenList> {

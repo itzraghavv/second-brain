@@ -7,8 +7,8 @@ import { findRelated, type Related } from "../../lib/related";
 
 const MESSAGES: Record<Exclude<Related["kind"], "found">, string> = {
   none: "Nothing you saved before is close to this yet.",
-  failed: "This page couldn’t be processed, so related saves can’t be found.",
-  slow: "Still processing. Related saves will be on the save’s own page.",
+  failed: "This page couldn’t be read, so related saves can’t be found.",
+  slow: "Still being read. Related saves will be on the save’s own page.",
   gone: "This turned out to be a page you had saved before, so the two were merged.",
   disconnected: "Reconnect the extension to see related saves.",
 };

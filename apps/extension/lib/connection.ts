@@ -4,6 +4,8 @@ import {
   ApiError,
   connectMessageSchema,
   type ConnectReply,
+  statusMessageSchema,
+  type StatusReply,
 } from "@sb/shared";
 import { APP_URL } from "./app-url";
 
@@ -55,7 +57,17 @@ export async function disconnect() {
   await connection.setValue(null);
 }
 
-/** Waits for the Connect page to send a token. Call it when the background starts. */
+/** Asks the server, because the token may have been revoked since it was last used. */
+async function currentUserId(): Promise<string | null> {
+  try {
+    return (await (await getApi())?.getMe())?.id ?? null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
+}
+
+/** Answers the web app: its Connect page and Settings. Call it when the background starts. */
 export function listenForConnection() {
   // By default, scripts running inside web pages could read the token too.
   void browser.storage.local.setAccessLevel({
@@ -65,6 +77,14 @@ export function listenForConnection() {
   browser.runtime.onMessageExternal.addListener(
     (message: unknown, sender, sendResponse) => {
       if (sender.origin !== APP_URL) return;
+      if (statusMessageSchema.safeParse(message).success) {
+        currentUserId().then(
+          (userId) => sendResponse({ userId } satisfies StatusReply),
+          // Anything but a real reply means that it isn't known.
+          () => sendResponse(null),
+        );
+        return true;
+      }
       const parsed = connectMessageSchema.safeParse(message);
       if (!parsed.success) return;
 

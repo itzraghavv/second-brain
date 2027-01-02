@@ -6,12 +6,14 @@ import { Suspense } from "react";
 import { LocalDate } from "@/components/local-date";
 import { canRetry } from "@/lib/can-retry";
 import { openHref } from "@/lib/open-href";
+import { placeOf } from "@/lib/place";
 import { parseId, RequestError } from "@/server/api";
 import { type Auth, requireAuth } from "@/server/auth";
 import { getItem, getRelatedItems } from "@/server/items";
 import { AutoRefresh } from "../../auto-refresh";
 import { DeleteButton } from "../../delete-button";
 import { ItemContents } from "../../item-contents";
+import { EditButton, ItemEditor } from "../../item-editor";
 import { RetryButton } from "../../retry-button";
 
 export const metadata: Metadata = { title: "Save" };
@@ -34,25 +36,28 @@ async function Details({ params }: Pick<PageProps<"/items/[id]">, "params">) {
     <div className="flex flex-col gap-8">
       {waiting && <AutoRefresh />}
       <article className="flex flex-col gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight wrap-anywhere">
-          {item.url ? (
-            <a
-              href={openHref(item.id)}
-              target="_blank"
-              rel="noreferrer"
-              className="underline-offset-4 hover:underline"
-            >
-              {name}
-            </a>
-          ) : (
-            name
-          )}
-        </h1>
-        <ItemContents item={item} full />
-        <div className="-ml-2.5 flex flex-wrap items-center gap-1">
-          {canRetry(item) && <RetryButton id={item.id} name={name} />}
-          <DeleteButton id={item.id} name={name} leaveTo="/" />
-        </div>
+        <ItemEditor item={item}>
+          <h1 className="text-2xl font-semibold tracking-tight wrap-anywhere">
+            {item.url ? (
+              <a
+                href={openHref(item.id)}
+                target="_blank"
+                rel="noreferrer"
+                className="underline-offset-4 hover:underline"
+              >
+                {name}
+              </a>
+            ) : (
+              name
+            )}
+          </h1>
+          <ItemContents item={item} full />
+          <div className="-ml-2.5 flex flex-wrap items-center gap-1">
+            {canRetry(item) && <RetryButton id={item.id} name={name} />}
+            <EditButton name={name} />
+            <DeleteButton id={item.id} name={name} leaveTo="/" />
+          </div>
+        </ItemEditor>
       </article>
       <section aria-labelledby="related" className="flex flex-col gap-2">
         <h2 id="related" className="text-xl font-semibold tracking-tight">
@@ -67,9 +72,9 @@ async function Details({ params }: Pick<PageProps<"/items/[id]">, "params">) {
         ) : (
           <p className="text-muted">
             {waiting
-              ? "They show up here once this save has been processed."
+              ? "They show up here once this save has been read."
               : item.status === "failed"
-                ? "This save couldn’t be processed, so there is nothing to compare."
+                ? "This save couldn’t be read, so there is nothing to compare."
                 : "Nothing you saved is close to this yet."}
           </p>
         )}
@@ -80,7 +85,7 @@ async function Details({ params }: Pick<PageProps<"/items/[id]">, "params">) {
 
 function RelatedRow({ item }: { item: RelatedItem }) {
   const name = itemName(item);
-  const site = item.site ?? (item.url && new URL(item.url).hostname);
+  const place = placeOf(item);
   return (
     <li className="border-line flex flex-col gap-1 border-b py-3 last:border-b-0">
       <Link
@@ -90,7 +95,7 @@ function RelatedRow({ item }: { item: RelatedItem }) {
         {name}
       </Link>
       <p className="text-muted flex flex-wrap gap-x-3 text-sm">
-        {site && <span>{site}</span>}
+        {place && <span className="max-w-72 truncate">{place}</span>}
         <LocalDate iso={item.savedAt} />
       </p>
     </li>

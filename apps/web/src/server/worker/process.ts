@@ -157,7 +157,7 @@ async function handleEmbeddingError(
         item,
         db,
         error,
-        "Waiting: the embedding service is busy or down.",
+        "The service that makes saves searchable is busy or down.",
         Math.max(
           EMBEDDING_RETRY_MS,
           Math.min(error.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS),
@@ -168,7 +168,7 @@ async function handleEmbeddingError(
         item,
         db,
         error,
-        "Waiting: the embedding service refused the app's key, or its budget is used up.",
+        "The service that makes saves searchable refused the app's key, or its limit is used up.",
         SETUP_RETRY_MS,
       );
   }
